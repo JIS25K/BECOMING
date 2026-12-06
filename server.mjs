@@ -6,6 +6,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { analyze, matchPhrases } from './lib/vision.mjs';
 import { developmentSnapshot, saveUpdate } from './lib/development.mjs';
 
+import { discoveryConfig, runDiscovery } from './lib/discovery.mjs';
+if (
+  await access('.env').then(
+    () => true,
+    () => false,
+  )
+)
+  process.loadEnvFile('.env');
+
 const root = new URL('./', import.meta.url);
 const projectRoot = fileURLToPath(root);
 const journal =
@@ -29,6 +38,16 @@ const port = Number(process.env.PORT || 4173);
 const files = new Map(
   Object.entries({
     '/': 'index.html',
+    '/lab': 'index.html',
+    '/discovery': 'discovery.html',
+    '/discovery.js': 'discovery.js',
+    '/discovery.css': 'discovery.css',
+    ...Object.fromEntries(
+      [1, 2, 3, 4, 5, 6].map((n) => [
+        `/examples/discovery/look-${n}.webp`,
+        `examples/discovery/look-${n}.webp`,
+      ]),
+    ),
     '/semantic': 'semantic.html',
     '/semantic.js': 'semantic.js',
     '/semantic.css': 'semantic.css',
@@ -77,10 +96,13 @@ async function health() {
     return { ready: false, running: false, model };
   }
 }
-if (bundled && !process.env.OLLAMA_URL && !(await health()).running) {
+async function launchLocal() {
+  if (!bundled || process.env.OLLAMA_URL || (await health()).running) return;
   child = spawn(binary, ['serve'], {
     env: {
-      ...process.env,
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      TMPDIR: process.env.TMPDIR,
       OLLAMA_HOST: '127.0.0.1:11436',
       OLLAMA_MODELS: fileURLToPath(new URL('.local/models', root)),
       OLLAMA_NO_CLOUD: '1',
@@ -91,6 +113,15 @@ if (bundled && !process.env.OLLAMA_URL && !(await health()).running) {
     console.error('프로젝트용 Ollama를 시작할 수 없습니다.'),
   );
   for (let i = 0; i < 30 && !(await health()).running; i++) await delay(150);
+}
+
+let startingLocal;
+async function ensureLocal() {
+  startingLocal ??= launchLocal().finally(() => {
+    startingLocal = undefined;
+  });
+  await startingLocal;
+  return health();
 }
 
 function json(res, status, value) {
@@ -148,19 +179,30 @@ const server = http.createServer(async (req, res) => {
     return json(res, 403, { error: '로컬 주소를 사용해 주세요.' });
   const path = (req.url || '/').split('?')[0];
   try {
+    if (req.method === 'GET' && path === '/' && !new URL(req.url,'http://localhost').searchParams.has('experiment')) {
+      res.writeHead(302, {Location:'/discovery'});
+      return res.end();
+    }
     if (req.method === 'GET' && files.has(path)) {
       const name = files.get(path);
       const bytes = await readFile(new URL(`public/${name}`, root));
       res.writeHead(200, { 'Content-Type': types[name.split('.').pop()] });
       return res.end(bytes);
     }
+    if (req.method === 'GET' && path === '/api/discovery')
+      return json(res, 200, discoveryConfig(process.env, model));
     if (req.method === 'GET' && path === '/api/status')
-      return json(res, 200, await health());
+      return json(res, 200, await ensureLocal());
     if (req.method === 'GET' && path === '/api/development')
       return json(res, 200, await developmentSnapshot(journal, projectRoot));
     if (
       req.method !== 'POST' ||
-      !['/api/analyze', '/api/semantic', '/api/development/updates'].includes(path)
+      ![
+        '/api/discovery',
+        '/api/analyze',
+        '/api/semantic',
+        '/api/development/updates',
+      ].includes(path)
     )
       return json(res, 404, { error: '찾을 수 없습니다.' });
     const origin = req.headers.origin;
@@ -182,16 +224,44 @@ const server = http.createServer(async (req, res) => {
     const abort = new AbortController();
     res.on('close', () => abort.abort());
     try {
+      if (path === '/api/discovery') {
+        if (origin !== `http://${req.headers.host}`)
+          throw badInput('로컬 화면에서 시작해 주세요.', 403);
+        const input = await readJson(
+          req,
+          4_100_000,
+          '사진 보드가 너무 큽니다.',
+        );
+        if (input?.provider === 'local' && !(await ensureLocal()).ready)
+          throw badInput(
+            '이 기기에서 선택한 Ollama 모델을 사용할 수 없습니다.',
+            503,
+          );
+        return json(
+          res,
+          200,
+          await runDiscovery(input, {
+            localModel: model,
+            localUrl: url,
+            signal: abort.signal,
+          }),
+        );
+      }
       const semantic = path === '/api/semantic';
       const input = semantic
         ? await readJson(req, 2_510_000, '사진 보드의 용량이 너무 큽니다.')
         : await references(req);
       if (semantic && !jpeg(input?.sheet))
         throw badInput('JPEG 사진 보드가 필요합니다.');
-      const modelState = await health();
+      const modelState = await ensureLocal();
       if (!modelState.ready)
         throw badInput(`로컬 모델을 준비해 주세요. ollama pull ${model}`, 503);
-      const options = { url, model, modelDigest: modelState.modelDigest, signal: abort.signal };
+      const options = {
+        url,
+        model,
+        modelDigest: modelState.modelDigest,
+        signal: abort.signal,
+      };
       if (semantic)
         return json(res, 200, await matchPhrases(options, input.sheet));
       res.writeHead(200, {

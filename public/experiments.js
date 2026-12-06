@@ -144,3 +144,43 @@ export function deleteExperiment(id) {
     for (const name of stores) tx.objectStore(name).delete(id);
   });
 }
+
+export const personalArchive = 'becoming-personal-discovery';
+export function writePersonalRun(run) {
+  return transaction(
+    stores,
+    'readwrite',
+    (tx, done, abort) => {
+      const index = tx.objectStore('index'),
+        previous = index.get(run.id);
+      previous.onsuccess = () => {
+        if ((previous.result?.revision ?? -1) !== run.revision)
+          return abort(
+            '다른 창에서 변경되거나 삭제된 회차입니다. 새로고침해 주세요.',
+          );
+        const revision = run.revision + 1;
+        const record = { ...run, revision };
+        delete record.meta;
+        tx.objectStore('runs').put(record);
+        index.put({
+          id: run.id,
+          created: run.created,
+          title: run.context.scene,
+          revision,
+        });
+        done(record);
+      };
+    },
+    personalArchive,
+  );
+}
+export function deletePersonalRun(id) {
+  return transaction(
+    stores,
+    'readwrite',
+    (tx) => {
+      for (const name of stores) tx.objectStore(name).delete(id);
+    },
+    personalArchive,
+  );
+}

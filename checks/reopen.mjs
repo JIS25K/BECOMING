@@ -20,7 +20,7 @@ async function launch() {
   context.on('request', (req) => {
     if (new URL(req.url()).pathname === '/api/analyze') calls++;
   });
-  await page.goto(origin);
+  await page.goto(origin + '/lab');
   await page.waitForFunction(
     () => !document.querySelector('#saved-runs').disabled,
   );

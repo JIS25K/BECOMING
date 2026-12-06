@@ -152,10 +152,12 @@ function journal() {
 }
 function renderSequence() {
   const byId = new Map(snapshot.records.map((record) => [record.id, record]));
-  const steps = snapshot.developmentSteps.map((step) => ({
-    ...step,
-    records: step.items.map((id) => byId.get(id)),
-  }));
+  const steps = snapshot.developmentSteps
+    .filter((step) => step.track !== 'support')
+    .map((step) => ({
+      ...step,
+      records: step.items.map((id) => byId.get(id)),
+    }));
   const done = (step) =>
     step.records.every((record) =>
       ['구현 완료', '완료', '통과'].includes(record.status),
@@ -205,7 +207,13 @@ function renderSequence() {
     current === -1
       ? '전체 단계 완료'
       : `현재 ${current + 1} / ${steps.length}단계`;
-  $('list').replaceChildren(list);
+  const support = el('details');
+  support.append(el('summary', '필요할 때 다시 쓸 기존 실험과 후속 연구'));
+  for (const step of snapshot.developmentSteps.filter(
+    (step) => step.track === 'support',
+  ))
+    support.append(el('h3', step.title), el('p', step.action));
+  $('list').replaceChildren(list, support);
 }
 function render() {
   $('release-note').textContent = snapshot.releaseNote;

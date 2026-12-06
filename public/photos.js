@@ -59,3 +59,32 @@ export async function contactSheet(photos) {
   });
   return el.toDataURL('image/jpeg', 0.82).split(',')[1];
 }
+
+export async function labeledBoard(photos) {
+  const imgs = await Promise.all(photos.map((p) => load(p.src)));
+  const cols = Math.min(3, imgs.length);
+  const width = 384,
+    height = 440;
+  const { el, ctx } = canvas(
+    cols * width,
+    Math.ceil(imgs.length / cols) * height,
+  );
+  imgs.forEach((img, i) => {
+    const x = (i % cols) * width,
+      y = Math.floor(i / cols) * height;
+    const scale = Math.min((width - 8) / img.width, (height - 46) / img.height);
+    const w = img.width * scale,
+      h = img.height * scale;
+    ctx.drawImage(
+      img,
+      x + (width - w) / 2,
+      y + 42 + (height - 44 - h) / 2,
+      w,
+      h,
+    );
+    ctx.fillStyle = '#222';
+    ctx.font = 'bold 30px sans-serif';
+    ctx.fillText(photos[i].id, x + 12, y + 32);
+  });
+  return el.toDataURL('image/jpeg', 0.84).split(',')[1];
+}
