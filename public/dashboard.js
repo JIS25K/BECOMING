@@ -82,7 +82,7 @@ function entry(item) {
         link('기록 근거 ↗', item.latest.url),
       );
     const base = el('details');
-    base.append(el('summary', '첫 버전 기준 보기'), el('p', item.detail));
+    base.append(el('summary', '로드맵 설명 보기'), el('p', item.detail));
     body.append(base);
   } else body.append(el('p', item.detail));
   const actions = el('div', undefined, 'row-actions');
@@ -218,7 +218,7 @@ function render() {
   if (view === 'sequence') renderSequence();
   else {
     $('list-title').textContent = {
-      work: '첫 개발 범위',
+      work: '개발 항목',
       gate: '단계별 통과 기준',
       history: '진행 기록',
     }[view];

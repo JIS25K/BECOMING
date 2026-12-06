@@ -20,11 +20,11 @@ async function directory(t) {
 test('work status and gate decisions remain independent across fresh reads', async (t) => {
   const dir = await directory(t);
   const initial = await developmentSnapshot(dir, process.cwd());
-  assert.equal(initial.records.filter((r) => r.group === 'work').length, 8);
-  assert.equal(
-    initial.records.filter((r) => r.group === 'gate' && r.status === '미검증')
-      .length,
-    6,
+  const gates = initial.records.filter((r) => r.group === 'gate');
+  assert.ok(gates.length > 0 && gates.every((r) => r.status === '미검증'));
+  assert.deepEqual(
+    new Set(initial.developmentSteps.flatMap((step) => step.items)),
+    new Set(initial.records.map((record) => record.id)),
   );
   await saveUpdate(dir, update);
   await saveUpdate(dir, {
