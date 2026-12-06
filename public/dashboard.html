@@ -24,25 +24,15 @@
       <div class="heading">
         <div>
           <h1>개발 현황</h1>
-          <p>
-            사진을 분석하고, 착장 선택에 따라 추구미 프로필이 바뀌는 로컬
-            실험실을 만들었습니다.
-          </p>
+          <p id="release-note"></p>
         </div>
         <a id="baseline-link" hidden>첫 버전의 코드 ↗</a>
       </div>
       <div id="loading" role="status">개발 기록을 불러오는 중입니다.</div>
       <div id="content" hidden>
-        <section class="next" aria-label="다음 검증">
-          <div>
-            <span class="section-label" id="next-label"></span>
-            <h2 id="next-title"></h2>
-            <p id="next-copy"></p>
-          </div>
-          <button id="show-gate" class="action">기준 보기</button>
-        </section>
         <nav class="sections" aria-label="현황 보기">
-          <button data-view="work" aria-pressed="true">개발 항목</button
+          <button data-view="sequence" aria-pressed="true">개발 순서</button>
+          <button data-view="work" aria-pressed="false">개발 항목</button
           ><button data-view="gate" aria-pressed="false">검증 기준</button
           ><button data-view="history" aria-pressed="false">변경 기록</button>
         </nav>

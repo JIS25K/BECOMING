@@ -30,7 +30,7 @@ function linkTo(id, url) {
 let snapshot,
   editing,
   saving = false;
-let view = 'work';
+let view = 'sequence';
 let expanded = null;
 function pill(status) {
   const cls = ['통과', '구현 완료', '완료'].includes(status)
@@ -150,48 +150,90 @@ function journal() {
     );
   $('list').replaceChildren(list, el('h2', '최근 로컬 커밋', 'log-title'), git);
 }
+function renderSequence() {
+  const byId = new Map(snapshot.records.map((record) => [record.id, record]));
+  const steps = snapshot.developmentSteps.map((step) => ({
+    ...step,
+    records: step.items.map((id) => byId.get(id)),
+  }));
+  const done = (step) =>
+    step.records.every((record) =>
+      ['구현 완료', '완료', '통과'].includes(record.status),
+    );
+  const current = steps.findIndex((step) => !done(step));
+  const following = steps.findIndex(
+    (step, index) => index > current && !done(step),
+  );
+  const list = el('ol', undefined, 'sequence');
+  steps.forEach((step, index) => {
+    const active = index === current;
+    const li = el('li', undefined, active ? 'current' : '');
+    const number = el('span', String(index + 1), 'step-number');
+    number.setAttribute('aria-hidden', 'true');
+    const copy = el('div');
+    const state = done(step)
+      ? '완료'
+      : active
+        ? '지금 할 일'
+        : index === following
+          ? '바로 다음'
+          : '이후';
+    copy.append(el('span', state, 'step-state'), el('h3', step.title));
+    if (active) li.setAttribute('aria-current', 'step');
+    const detail = active ? el('div') : el('details');
+    if (!active) detail.append(el('summary', '완료 기준 보기'));
+    detail.append(
+      el('p', step.action),
+      el('p', `완료 기준 · ${step.finish}`, 'finish'),
+    );
+    for (const record of step.records) {
+      const button = el('button', record.title, 'step-link');
+      button.onclick = () => {
+        view = record.group;
+        expanded = record.id;
+        render();
+        $('list').querySelector('details[open] > summary')?.focus();
+      };
+      detail.append(button);
+    }
+    copy.append(detail);
+    li.append(number, copy);
+    list.append(li);
+  });
+  $('list-title').textContent = '개발 순서';
+  $('counts').textContent =
+    current === -1
+      ? '전체 단계 완료'
+      : `현재 ${current + 1} / ${steps.length}단계`;
+  $('list').replaceChildren(list);
+}
 function render() {
+  $('release-note').textContent = snapshot.releaseNote;
   const records = snapshot.records.filter((r) => r.group === view);
   document
     .querySelectorAll('[data-view]')
     .forEach((b) =>
       b.setAttribute('aria-pressed', String(b.dataset.view === view)),
     );
-  $('list-title').textContent = {
-    work: '첫 개발 범위',
-    gate: '단계별 통과 기준',
-    history: '진행 기록',
-  }[view];
-  $('counts').textContent =
-    view === 'history'
-      ? `직접 남긴 기록 ${snapshot.history.length}건`
-      : [...snapshot.statuses[view]]
-          .reverse()
-          .map((s) => [s, records.filter((r) => r.status === s).length])
-          .filter(([, n]) => n)
-          .map(([s, n]) => `${s} ${n}`)
-          .join(' · ');
-  if (view === 'history') journal();
-  else $('list').replaceChildren(...records.map(entry));
-  const next = snapshot.records.find(
-    (r) => r.group === 'gate' && r.status !== '통과',
-  );
-  $('next-label').textContent = next
-    ? `다음 검증 · ${next.id.toUpperCase()}`
-    : '검증 기준';
-  $('next-title').textContent =
-    next?.criterion ?? '기록된 여섯 기준을 모두 통과했습니다.';
-  $('next-copy').textContent =
-    next?.next ?? '변경 기록에서 각 판단의 근거를 확인할 수 있습니다.';
-  $('show-gate').onclick = () => {
-    view = 'gate';
-    expanded = next?.id ?? null;
-    render();
-    const target =
-      $('list').querySelector('details[open] summary') ?? $('list-title');
-    target.scrollIntoView({ block: 'center' });
-    target.focus();
-  };
+  if (view === 'sequence') renderSequence();
+  else {
+    $('list-title').textContent = {
+      work: '첫 개발 범위',
+      gate: '단계별 통과 기준',
+      history: '진행 기록',
+    }[view];
+    $('counts').textContent =
+      view === 'history'
+        ? `직접 남긴 기록 ${snapshot.history.length}건`
+        : [...snapshot.statuses[view]]
+            .reverse()
+            .map((s) => [s, records.filter((r) => r.status === s).length])
+            .filter(([, n]) => n)
+            .map(([s, n]) => `${s} ${n}`)
+            .join(' · ');
+    if (view === 'history') journal();
+    else $('list').replaceChildren(...records.map(entry));
+  }
   linkTo('baseline-link', `${snapshot.repo}/commit/${snapshot.baselineCommit}`);
   linkTo('source', snapshot.roadmapUrl);
   $('loading').hidden = true;

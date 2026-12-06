@@ -383,3 +383,102 @@ dialog textarea {
 .entry-body details summary:after {
   display: none;
 }
+.sequence {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 850px;
+}
+.sequence li {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 16px;
+  padding: 14px 18px;
+  position: relative;
+}
+.sequence li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 33px;
+  top: 43px;
+  bottom: -14px;
+  width: 1px;
+  background: var(--line);
+}
+.step-number {
+  z-index: 1;
+  align-self: start;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+.sequence .current {
+  background: var(--wash);
+  border-radius: 7px;
+}
+.current .step-number {
+  background: var(--green);
+  color: white;
+  border-color: var(--green);
+}
+.step-state {
+  font-size: 12px;
+  color: var(--soft);
+}
+.current .step-state {
+  color: var(--green);
+  font-weight: 700;
+}
+.sequence h3 {
+  font-size: 17px;
+  line-height: 1.5;
+}
+.sequence .current h3 {
+  font-size: 21px;
+}
+.sequence details {
+  margin-top: 3px;
+}
+.sequence summary {
+  font-size: 13px;
+  font-weight: 400;
+}
+.sequence p {
+  margin: 5px 0;
+  font-size: 14px;
+  color: var(--soft);
+}
+.sequence .finish {
+  color: var(--ink);
+  font-weight: 600;
+}
+.step-link {
+  background: none;
+  border: none;
+  padding: 3px 0;
+  margin-right: 15px;
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: 13px;
+}
+@media (max-width: 650px) {
+  .dashboard .sections {
+    gap: 16px;
+  }
+  .sections button {
+    font-size: 14px;
+  }
+  .sequence li {
+    padding-inline: 8px;
+    gap: 10px;
+  }
+  .sequence li:not(:last-child)::before {
+    left: 23px;
+  }
+}
