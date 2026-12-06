@@ -4,8 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { analyze } from './lib/vision.mjs';
+import { developmentSnapshot, saveUpdate } from './lib/development.mjs';
 
 const root = new URL('./', import.meta.url);
+const projectRoot = fileURLToPath(root);
+const journal =
+  process.env.DEVELOPMENT_JOURNAL_DIR ||
+  fileURLToPath(new URL('.local/development/', root));
 const binary = fileURLToPath(new URL('.local/runtime/ollama', root));
 const bundled = await access(binary).then(
   () => true,
@@ -24,6 +29,9 @@ const port = Number(process.env.PORT || 4173);
 const files = new Map(
   Object.entries({
     '/': 'index.html',
+    '/dashboard': 'dashboard.html',
+    '/dashboard.js': 'dashboard.js',
+    '/dashboard.css': 'dashboard.css',
     '/lab.css': 'lab.css',
     '/app.js': 'app.js',
     '/profile.js': 'profile.js',
@@ -85,21 +93,26 @@ function json(res, status, value) {
 function badInput(message, status = 400) {
   return Object.assign(new Error(message), { status });
 }
-async function references(req) {
+async function readJson(req, limit, tooLarge) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 12 * 1024 * 1024)
-      throw badInput('사진 용량이 큽니다. 사진 수를 줄여 주세요.', 413);
+    if (size > limit) throw badInput(tooLarge, 413);
     chunks.push(chunk);
   }
-  let input;
   try {
-    input = JSON.parse(Buffer.concat(chunks).toString());
+    return JSON.parse(Buffer.concat(chunks).toString());
   } catch {
-    throw badInput('사진 데이터를 읽지 못했습니다.');
+    throw badInput('요청 데이터를 읽지 못했습니다.');
   }
+}
+async function references(req) {
+  const input = await readJson(
+    req,
+    12 * 1024 * 1024,
+    '사진 용량이 큽니다. 사진 수를 줄여 주세요.',
+  );
   const jpeg = (value) =>
     typeof value === 'string' &&
     value.length < 2_500_000 &&
@@ -135,7 +148,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && path === '/api/status')
       return json(res, 200, await health());
-    if (req.method !== 'POST' || path !== '/api/analyze')
+    if (req.method === 'GET' && path === '/api/development')
+      return json(res, 200, await developmentSnapshot(journal, projectRoot));
+    if (
+      req.method !== 'POST' ||
+      !['/api/analyze', '/api/development/updates'].includes(path)
+    )
       return json(res, 404, { error: '찾을 수 없습니다.' });
     const origin = req.headers.origin;
     if (origin && origin !== `http://${req.headers.host}`)
@@ -144,6 +162,10 @@ const server = http.createServer(async (req, res) => {
       });
     if (req.headers['content-type']?.split(';')[0] !== 'application/json')
       return json(res, 415, { error: 'JSON 형식이 필요합니다.' });
+    if (path === '/api/development/updates') {
+      const input = await readJson(req, 16384, '기록이 너무 깁니다.');
+      return json(res, 201, await saveUpdate(journal, input));
+    }
     if (busy)
       return json(res, 409, {
         error: '다른 분석이 진행 중입니다. 잠시 후 다시 시도해 주세요.',
