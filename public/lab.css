@@ -608,3 +608,30 @@ footer span:first-child {
     margin-left: 0;
   }
 }
+
+.archive {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0 0 22px;
+}
+.archive label {
+  font-size: 14px;
+  font-weight: 650;
+}
+.archive select {
+  max-width: 100%;
+  min-width: 9em;
+  padding: 7px 9px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+#archive-state {
+  color: var(--soft);
+  font-size: 13px;
+}

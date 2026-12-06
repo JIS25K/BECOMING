@@ -18,7 +18,13 @@
         <nav aria-label="실험 단계">
           <a href="#references">레퍼런스</a><a href="#analysis">분석 비교</a
           ><a href="#profile">나의 프로필</a>
-          <a href="/dashboard" target="_blank" rel="noopener" aria-label="개발 현황 (새 창)">개발 현황</a>
+          <a
+            href="/dashboard"
+            target="_blank"
+            rel="noopener"
+            aria-label="개발 현황 (새 창)"
+            >개발 현황</a
+          >
         </nav>
         <span id="model-state" class="system">모델 확인 중</span>
       </div>
@@ -48,8 +54,7 @@
           <p class="hint">사진을 끌어놓아도 됩니다. JPG, PNG, WebP · 2~20장</p>
           <p id="notice" role="status" class="notice"></p>
           <p class="privacy">
-            사진과 선택 기록은 이 Mac 또는 PC에서만 처리됩니다. 새로고침하면
-            실험이 지워집니다.
+            분석이 끝나면 사진과 결과를 이 브라우저에 자동 저장합니다.
           </p>
         </div>
         <div class="board">
@@ -63,6 +68,19 @@
             </button>
           </div>
         </div>
+      </section>
+      <section class="archive" aria-label="로컬 실험 보관함">
+        <label for="saved-runs">저장된 실험</label>
+        <select id="saved-runs" disabled>
+          <option value="">새 실험</option>
+        </select>
+        <button id="delete-run" type="button" class="text-btn" hidden>
+          이 실험 삭제
+        </button>
+        <button id="retry-save" type="button" class="text-btn" hidden>
+          저장 다시 시도
+        </button>
+        <span id="archive-state" role="status"></span>
       </section>
       <section id="analysis" class="stage" aria-labelledby="analysis-h">
         <div class="section-head">

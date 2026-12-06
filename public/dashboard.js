@@ -94,7 +94,7 @@ function entry(item) {
     actions.append(
       link(
         '구현 근거 ↗',
-        `${snapshot.repo}/blob/${snapshot.baselineCommit}/${item.source}`,
+        `${snapshot.repo}/blob/${item.sourceRef ?? snapshot.baselineCommit}/${item.source}`,
       ),
     );
   body.append(actions);

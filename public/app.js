@@ -1,3 +1,10 @@
+import {
+  listExperiments,
+  saveExperiment,
+  readExperiment,
+  saveAnswers,
+  deleteExperiment,
+} from './experiments.js';
 import { axes, patterns, nextQuestion, profile } from './profile.js';
 import { photo, contactSheet } from './photos.js';
 
@@ -14,6 +21,107 @@ let result = null;
 let answers = [];
 let controller = null;
 let importing = false;
+let archiveBusy = true;
+let activeRun = null;
+const archiveStatus = (message) => {
+  $('archive-state').textContent = message;
+};
+function selectRun(meta) {
+  activeRun = meta;
+  const url = new URL(location.href);
+  url.searchParams.set('experiment', meta?.id ?? 'new');
+  history.replaceState(null, '', url);
+  $('saved-runs').value = meta?.id ?? '';
+  $('delete-run').hidden = !meta;
+}
+async function loadIndex() {
+  const runs = await listExperiments();
+  $('saved-runs').replaceChildren(
+    new Option('새 실험', ''),
+    ...runs.map(
+      (run) =>
+        new Option(
+          `${new Date(run.created).toLocaleString('ko-KR')} · ${run.title} · ${run.count}장`,
+          run.id,
+        ),
+    ),
+  );
+  $('saved-runs').value = activeRun?.id ?? '';
+  return runs;
+}
+async function reopen(id) {
+  const saved = id ? await readExperiment(id) : null;
+  resetResult();
+  photos.length = 0;
+  if (saved) {
+    photos.push(...saved.photos);
+    answers = saved.meta.answers;
+    showResult(saved.result);
+    selectRun(saved.meta);
+    archiveStatus('저장된 실험을 열었습니다.');
+  } else archiveStatus(id ? '저장된 실험을 찾을 수 없습니다.' : '');
+}
+async function archiveOperation(work) {
+  archiveBusy = true;
+  renderBoard();
+  try {
+    await work();
+  } catch (error) {
+    archiveStatus(`보관함을 사용할 수 없습니다. ${error.message}`);
+  } finally {
+    archiveBusy = false;
+    renderBoard();
+  }
+}
+async function persistResult() {
+  try {
+    const meta = await saveExperiment(photos, result, answers);
+    selectRun(meta);
+  } catch {
+    $('retry-save').hidden = false;
+    archiveStatus(
+      '저장하지 못했습니다. 브라우저 저장 공간을 확인한 후 다시 시도해 주세요.',
+    );
+    return;
+  }
+  $('retry-save').hidden = true;
+  try {
+    await loadIndex();
+    archiveStatus('이 브라우저에 저장했습니다.');
+  } catch {
+    archiveStatus('실험을 저장했습니다. 목록을 갱신하려면 새로고침해 주세요.');
+  }
+}
+$('saved-runs').onchange = () =>
+  archiveOperation(() => reopen($('saved-runs').value));
+$('retry-save').onclick = () => archiveOperation(persistResult);
+$('delete-run').onclick = () => {
+  if (
+    !activeRun ||
+    !confirm(
+      '이 브라우저에서 이 실험의 사진, 두 분석 결과와 선택 기록을 삭제할까요?',
+    )
+  )
+    return;
+  void archiveOperation(async () => {
+    await deleteExperiment(activeRun.id);
+    await reopen('');
+    await loadIndex();
+    archiveStatus('실험을 삭제했습니다.');
+  });
+};
+async function changeAnswers(next) {
+  if (archiveBusy || controller || importing) return;
+  await archiveOperation(async () => {
+    if (activeRun) {
+      activeRun = await saveAnswers(activeRun, next);
+      archiveStatus('선택을 저장했습니다.');
+    }
+    answers = next;
+    renderProfile();
+    $('changes').focus();
+  });
+}
 const notify = (text) => {
   $('notice').textContent = text;
 };
@@ -24,7 +132,10 @@ function picture(src, alt) {
   return img;
 }
 function renderBoard() {
-  const locked = Boolean(controller) || importing;
+  const locked = Boolean(controller) || importing || archiveBusy;
+  $('saved-runs').disabled = locked;
+  $('delete-run').disabled = locked;
+  $('retry-save').disabled = locked;
   $('upload').disabled = locked || photos.length >= 20;
   $('upload').lastChild.textContent = photos.length
     ? '사진 더하기'
@@ -71,6 +182,9 @@ function renderBoard() {
   );
 }
 function resetResult() {
+  selectRun(null);
+  archiveStatus('');
+  $('retry-save').hidden = true;
   result = null;
   answers = [];
   $('direct').replaceChildren(
@@ -93,7 +207,7 @@ function resetResult() {
   $('changes').replaceChildren();
 }
 async function addFiles(files) {
-  if (controller || importing || !files.length) return;
+  if (archiveBusy || controller || importing || !files.length) return;
   if (files.length + photos.length > 20)
     return notify(
       '한 번에 최대 20장까지 비교할 수 있습니다. 사진 수를 줄여 주세요.',
@@ -126,7 +240,7 @@ $('clear').onclick = () => {
   notify('');
 };
 $('example').onclick = async () => {
-  if (importing || controller) return;
+  if (archiveBusy || importing || controller) return;
   importing = true;
   renderBoard();
   try {
@@ -177,17 +291,13 @@ function renderDirect(direct) {
     el('p', `아직 모르는 점 · ${direct.uncertainty}`, 'uncertain'),
   );
 }
-function renderStructured(rows) {
+function structuredSummary(rows) {
   const signals = patterns(rows);
   const repeated = signals.filter((s) => s.ids.length >= 2).slice(0, 3);
-  const ul = el('ul', undefined, 'evidence');
-  for (const item of repeated)
-    ul.append(
-      el(
-        'li',
-        `${item.value} · ${rows.length}장 중 ${item.ids.length}장 (사진 ${item.ids.join(', ')})`,
-      ),
-    );
+  const evidence = repeated.map(
+    (item) =>
+      `${item.value} · ${rows.length}장 중 ${item.ids.length}장 (사진 ${item.ids.join(', ')})`,
+  );
   const split = Object.entries(axes).find(([axis, { values }]) =>
     values.every((value) => rows.some((row) => row[axis] === value)),
   );
@@ -202,16 +312,23 @@ function renderStructured(rows) {
         )
         .join(' / ')}`
     : '어떤 요소를 직접 구현하고 싶은지는 이미지 선택으로 확인해 보세요.';
+  return {
+    title: repeated[0]?.value || '뚜렷한 반복은 아직 적어요',
+    description: repeated.length
+      ? '여러 사진에 되풀이된 특징입니다.'
+      : '서로 다른 사진에서 공통 근거를 충분히 찾지 못했습니다.',
+    evidence,
+    annotation,
+  };
+}
+function renderStructured(rows, summary) {
+  const ul = el('ul', undefined, 'evidence');
+  ul.append(...summary.evidence.map((text) => el('li', text)));
   $('structured').replaceChildren(
-    el('h4', repeated[0]?.value || '뚜렷한 반복은 아직 적어요'),
-    el(
-      'p',
-      repeated.length
-        ? '여러 사진에 되풀이된 특징입니다.'
-        : '서로 다른 사진에서 공통 근거를 충분히 찾지 못했습니다.',
-    ),
+    el('h4', summary.title),
+    el('p', summary.description),
     ul,
-    el('p', annotation, 'uncertain'),
+    el('p', summary.annotation, 'uncertain'),
   );
   $('observed').replaceChildren(
     ...rows.map((row) => {
@@ -288,11 +405,8 @@ function renderProfile() {
         'question-help',
       ),
     );
-    const choose = (id) => {
-      answers.push({ pair: q.pair, axis: q.axis, choice: id });
-      renderProfile();
-      $('changes').focus();
-    };
+    const choose = (id) =>
+      changeAnswers([...answers, { pair: q.pair, axis: q.axis, choice: id }]);
     const choices = el('div', undefined, 'choices');
     for (const id of q.pair) {
       const row = rows[id - 1];
@@ -326,21 +440,23 @@ function renderProfile() {
   $('changes').replaceChildren(diff);
   $('undo').hidden = !answers.length;
 }
-$('undo').onclick = () => {
-  answers.pop();
+$('undo').onclick = () => changeAnswers(answers.slice(0, -1));
+function showResult(event) {
+  result = event;
+  renderDirect(event.direct);
+  renderStructured(event.rows, event.structured);
   renderProfile();
-};
-function handleEvent(event) {
+  $('analysis-state').textContent = `${event.model} · ${event.seconds}초`;
+}
+async function handleEvent(event) {
   if (event.type === 'error') throw new Error(event.text);
   if (event.type === 'progress') $('progress').textContent = event.text;
   if (event.type === 'direct') renderDirect(event.direct);
   if (event.type === 'complete') {
-    result = event;
+    result = { ...event, structured: structuredSummary(event.rows) };
     answers = [];
-    renderDirect(event.direct);
-    renderStructured(event.rows);
-    renderProfile();
-    $('analysis-state').textContent = `${event.model} · ${event.seconds}초`;
+    await persistResult();
+    showResult(result);
   }
 }
 async function refreshStatus() {
@@ -361,7 +477,7 @@ async function refreshStatus() {
 }
 $('cancel').onclick = () => controller?.abort();
 $('run').onclick = async () => {
-  if (controller || importing || photos.length < 2) return;
+  if (archiveBusy || controller || importing || photos.length < 2) return;
   controller = new AbortController();
   resetResult();
   renderBoard();
@@ -395,9 +511,10 @@ $('run').onclick = async () => {
       buffer += value;
       const lines = buffer.split('\n');
       buffer = lines.pop();
-      for (const line of lines) if (line.trim()) handleEvent(JSON.parse(line));
+      for (const line of lines)
+        if (line.trim()) await handleEvent(JSON.parse(line));
     }
-    if (buffer.trim()) handleEvent(JSON.parse(buffer));
+    if (buffer.trim()) await handleEvent(JSON.parse(buffer));
     if (!result) throw new Error('분석 연결이 끊겼습니다. 다시 시도해 주세요.');
   } catch (error) {
     const cancelled = controller.signal.aborted;
@@ -414,5 +531,10 @@ $('run').onclick = async () => {
     renderBoard();
   }
 };
-renderBoard();
+void archiveOperation(async () => {
+  const runs = await loadIndex();
+  const requested = new URL(location.href).searchParams.get('experiment');
+  const id = requested ?? runs[0]?.id;
+  if (id && id !== 'new') await reopen(id);
+});
 void refreshStatus();

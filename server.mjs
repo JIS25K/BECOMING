@@ -36,6 +36,7 @@ const files = new Map(
     '/app.js': 'app.js',
     '/profile.js': 'profile.js',
     '/photos.js': 'photos.js',
+    '/experiments.js': 'experiments.js',
     ...Object.fromEntries(
       [1, 2, 3].map((n) => [
         `/examples/look-${n}.webp`,
@@ -59,10 +60,12 @@ async function health() {
     });
     if (!res.ok) throw Error();
     const { models } = await res.json();
+    const installed = models.find(
+      (m) => m.name === model || m.name === `${model}:latest`,
+    );
     return {
-      ready: models.some(
-        (m) => m.name === model || m.name === `${model}:latest`,
-      ),
+      ready: Boolean(installed),
+      modelDigest: installed?.digest,
       running: true,
       model,
     };
@@ -175,7 +178,8 @@ const server = http.createServer(async (req, res) => {
     res.on('close', () => abort.abort());
     try {
       const input = await references(req);
-      if (!(await health()).ready)
+      const modelState = await health();
+      if (!modelState.ready)
         throw badInput(`로컬 모델을 준비해 주세요. ollama pull ${model}`, 503);
       res.writeHead(200, {
         'Content-Type': 'application/x-ndjson; charset=utf-8',
@@ -184,7 +188,16 @@ const server = http.createServer(async (req, res) => {
         if (!res.destroyed) res.write(`${JSON.stringify(event)}\n`);
       };
       try {
-        await analyze({ url, model, signal: abort.signal }, input, emit);
+        await analyze(
+          {
+            url,
+            model,
+            modelDigest: modelState.modelDigest,
+            signal: abort.signal,
+          },
+          input,
+          emit,
+        );
       } catch (error) {
         emit({
           type: 'error',
