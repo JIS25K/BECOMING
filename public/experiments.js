@@ -51,6 +51,7 @@ export function saveExperiment(photos, result, answers) {
     count: photos.length,
     answers,
     revision: 0,
+    exposure: 'masked',
   };
   return transaction(stores, 'readwrite', (tx, done) => {
     tx.objectStore('runs').add({ id, schemaVersion: 1, photos, result });
@@ -68,7 +69,7 @@ export function readExperiment(id) {
       );
   });
 }
-export function saveAnswers(meta, answers) {
+function updateMeta(meta, patch) {
   return transaction(['index'], 'readwrite', (tx, done, abort) => {
     const index = tx.objectStore('index'),
       request = index.get(meta.id);
@@ -77,10 +78,47 @@ export function saveAnswers(meta, answers) {
         return abort(
           '다른 창에서 실험이 변경되었습니다. 새로고침해 최신 기록을 확인해 주세요.',
         );
-      const updated = { ...meta, answers, revision: meta.revision + 1 };
+      const updated = {
+        ...request.result,
+        ...patch,
+        revision: meta.revision + 1,
+      };
       index.put(updated);
       done(updated);
     };
+  });
+}
+export function saveAnswers(meta, answers) {
+  return updateMeta(meta, { answers });
+}
+// The random UUID's last bit gives each experiment a stable randomized display order.
+export function blindOrder(id) {
+  return parseInt(id.slice(-1), 16) % 2
+    ? ['structured', 'direct']
+    : ['direct', 'structured'];
+}
+export function markRevealed(meta) {
+  return updateMeta(meta, { exposure: 'revealed' });
+}
+export function saveEvaluation(meta, slot, rawReason) {
+  const reason = rawReason.trim();
+  if (
+    meta.evaluation ||
+    ![0, 1].includes(slot) ||
+    !reason ||
+    reason.length > 2000
+  )
+    throw Error('두 설명 중 하나를 선택하고 이유를 1~2,000자로 적어 주세요.');
+  const order = blindOrder(meta.id);
+  return updateMeta(meta, {
+    evaluation: {
+      slot,
+      order,
+      method: order[slot],
+      reason,
+      at: new Date().toISOString(),
+      priorExposure: meta.exposure ?? 'unknown',
+    },
   });
 }
 export function deleteExperiment(id) {

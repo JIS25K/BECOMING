@@ -17,7 +17,7 @@
         >
         <nav aria-label="실험 단계">
           <a href="#references">레퍼런스</a><a href="#analysis">분석 비교</a
-          ><a href="#profile">나의 프로필</a>
+          ><a id="profile-link" href="#profile">나의 프로필</a>
           <a
             href="/dashboard"
             target="_blank"
@@ -87,7 +87,34 @@
           <h2 id="analysis-h">두 분석 비교</h2>
           <span id="analysis-state" class="meta">분석 대기</span>
         </div>
-        <div class="comparison">
+        <section id="blind" aria-labelledby="blind-heading" hidden>
+          <h3 id="blind-heading">어느 설명이 내 추구미에 더 맞나요?</h3>
+          <form id="blind-form">
+            <fieldset id="blind-inputs">
+              <legend>선택과 이유를 저장하면 분석 방식이 표시됩니다.</legend>
+              <div id="blind-options"></div>
+              <label for="blind-reason">선택한 이유</label>
+              <textarea
+                id="blind-reason"
+                spellcheck="false"
+                autocomplete="off"
+                required
+                maxlength="2000"
+                rows="3"
+                placeholder="내가 원하는 모습과 맞았던 부분을 적어 주세요."
+              ></textarea>
+              <button class="primary" type="submit">평가 저장</button>
+              <button class="text-btn" type="button" id="skip-blind">
+                평가 건너뛰고 상세 결과 보기
+              </button>
+            </fieldset>
+          </form>
+          <p id="blind-message" role="status"></p>
+        </section>
+        <button class="text-btn" type="button" id="return-blind" hidden>
+          분석 방식을 가리고 평가하기
+        </button>
+        <div class="comparison" id="named-results">
           <article>
             <div class="method">
               <span>A</span>

@@ -3,6 +3,9 @@ import {
   saveExperiment,
   readExperiment,
   saveAnswers,
+  blindOrder,
+  markRevealed,
+  saveEvaluation,
   deleteExperiment,
 } from './experiments.js';
 import { axes, patterns, nextQuestion, profile } from './profile.js';
@@ -41,7 +44,7 @@ async function loadIndex() {
     ...runs.map(
       (run) =>
         new Option(
-          `${new Date(run.created).toLocaleString('ko-KR')} · ${run.title} · ${run.count}장`,
+          `${new Date(run.created).toLocaleString('ko-KR')} · 실험 ${run.id.slice(0, 6)} · ${run.count}장`,
           run.id,
         ),
     ),
@@ -56,8 +59,8 @@ async function reopen(id) {
   if (saved) {
     photos.push(...saved.photos);
     answers = saved.meta.answers;
-    showResult(saved.result);
     selectRun(saved.meta);
+    showResult(saved.result);
     archiveStatus('저장된 실험을 열었습니다.');
   } else archiveStatus(id ? '저장된 실험을 찾을 수 없습니다.' : '');
 }
@@ -67,7 +70,10 @@ async function archiveOperation(work) {
   try {
     await work();
   } catch (error) {
-    archiveStatus(`보관함을 사용할 수 없습니다. ${error.message}`);
+    const message = `보관함을 사용할 수 없습니다. ${error.message}`;
+    archiveStatus(message);
+    if (!$('blind').hidden && !$('blind-form').hidden)
+      $('blind-message').textContent = message;
   } finally {
     archiveBusy = false;
     renderBoard();
@@ -85,6 +91,7 @@ async function persistResult() {
     return;
   }
   $('retry-save').hidden = true;
+  displayComparison();
   try {
     await loadIndex();
     archiveStatus('이 브라우저에 저장했습니다.');
@@ -134,6 +141,8 @@ function picture(src, alt) {
 function renderBoard() {
   const locked = Boolean(controller) || importing || archiveBusy;
   $('saved-runs').disabled = locked;
+  $('blind-inputs').disabled = locked;
+  $('return-blind').disabled = locked;
   $('delete-run').disabled = locked;
   $('retry-save').disabled = locked;
   $('upload').disabled = locked || photos.length >= 20;
@@ -186,6 +195,7 @@ function resetResult() {
   archiveStatus('');
   $('retry-save').hidden = true;
   result = null;
+  resetComparison();
   answers = [];
   $('direct').replaceChildren(
     el('p', '사진을 한데 모아 보았을 때 드러나는 스타일을 읽습니다.'),
@@ -441,17 +451,104 @@ function renderProfile() {
   $('undo').hidden = !answers.length;
 }
 $('undo').onclick = () => changeAnswers(answers.slice(0, -1));
+function resetComparison() {
+  $('blind-form').reset();
+  $('blind-options').replaceChildren();
+  $('blind-message').textContent = '';
+  $('blind').hidden = true;
+  $('return-blind').hidden = true;
+  $('named-results').hidden = false;
+  $('profile').hidden = false;
+  $('profile-link').hidden = false;
+  $('analysis-h').textContent = '두 분석 비교';
+}
+function displayComparison(showDetails = false) {
+  resetComparison();
+  if (!activeRun || !result) return;
+  const evaluation = activeRun.evaluation;
+  const masked = !evaluation && !showDetails;
+  $('analysis-h').textContent = masked ? '블라인드 비교' : '두 분석 비교';
+  $('blind').hidden = !masked && !evaluation;
+  $('blind-form').hidden = !masked;
+  $('named-results').hidden = masked;
+  $('observations').hidden = masked;
+  $('profile').hidden = masked;
+  $('profile-link').hidden = masked;
+  $('return-blind').hidden = !showDetails || !!evaluation;
+  if (evaluation) {
+    $('blind-heading').textContent = '저장한 평가';
+    const name = evaluation.method === 'direct' ? '전체 인상' : '요소별 분석';
+    $('blind-message').textContent =
+      `설명 ${evaluation.slot + 1} · ${name} 선택\n${evaluation.reason}`;
+    return;
+  }
+  if (!masked) return;
+  $('blind-heading').textContent = '어느 설명이 내 추구미에 더 맞나요?';
+  const { direct, structured } = result;
+  const texts = {
+    direct: [direct.title, direct.summary, direct.uncertainty],
+    structured: [
+      structured.title,
+      [structured.description, ...structured.evidence].join(' '),
+      structured.annotation,
+    ],
+  };
+  blindOrder(activeRun.id).forEach((method, slot) => {
+    const label = el('label', undefined, 'blind-option');
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'blind-choice';
+    radio.value = String(slot);
+    radio.required = true;
+    radio.setAttribute('aria-label', `설명 ${slot + 1}`);
+    const [title, summary, extra] = texts[method];
+    label.append(
+      radio,
+      el('strong', `설명 ${slot + 1}`),
+      el('h4', title),
+      el('p', summary),
+      el('p', extra),
+    );
+    $('blind-options').append(label);
+  });
+}
+$('return-blind').onclick = () => displayComparison();
+$('skip-blind').onclick = () =>
+  archiveOperation(async () => {
+    activeRun = await markRevealed(activeRun);
+    displayComparison(true);
+  });
+$('blind-form').onsubmit = async (event) => {
+  event.preventDefault();
+  if (archiveBusy || !activeRun || activeRun.evaluation) return;
+  const choice = $('blind-form').querySelector('input:checked');
+  if (!choice || !$('blind-reason').value.trim()) {
+    $('blind-message').textContent = '선택한 이유를 적어 주세요.';
+    $('blind-reason').focus();
+    return;
+  }
+  await archiveOperation(async () => {
+    activeRun = await saveEvaluation(
+      activeRun,
+      Number(choice.value),
+      $('blind-reason').value,
+    );
+    displayComparison();
+    archiveStatus('평가를 이 실험에 저장했습니다.');
+  });
+};
 function showResult(event) {
   result = event;
   renderDirect(event.direct);
   renderStructured(event.rows, event.structured);
   renderProfile();
   $('analysis-state').textContent = `${event.model} · ${event.seconds}초`;
+  displayComparison();
 }
 async function handleEvent(event) {
   if (event.type === 'error') throw new Error(event.text);
   if (event.type === 'progress') $('progress').textContent = event.text;
-  if (event.type === 'direct') renderDirect(event.direct);
+
   if (event.type === 'complete') {
     result = { ...event, structured: structuredSummary(event.rows) };
     answers = [];
