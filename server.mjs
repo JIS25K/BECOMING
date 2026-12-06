@@ -3,7 +3,7 @@ import { readFile, access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { analyze } from './lib/vision.mjs';
+import { analyze, matchPhrases } from './lib/vision.mjs';
 import { developmentSnapshot, saveUpdate } from './lib/development.mjs';
 
 const root = new URL('./', import.meta.url);
@@ -29,6 +29,10 @@ const port = Number(process.env.PORT || 4173);
 const files = new Map(
   Object.entries({
     '/': 'index.html',
+    '/semantic': 'semantic.html',
+    '/semantic.js': 'semantic.js',
+    '/semantic.css': 'semantic.css',
+    '/semantic-phrases.js': 'semantic-phrases.js',
     '/dashboard': 'dashboard.html',
     '/dashboard.js': 'dashboard.js',
     '/dashboard.css': 'dashboard.css',
@@ -110,17 +114,18 @@ async function readJson(req, limit, tooLarge) {
     throw badInput('요청 데이터를 읽지 못했습니다.');
   }
 }
+const jpeg = (value) =>
+  typeof value === 'string' &&
+  value.length < 2_500_000 &&
+  value.startsWith('/9j/') &&
+  /^[A-Za-z0-9+/]+={0,2}$/.test(value);
+
 async function references(req) {
   const input = await readJson(
     req,
     12 * 1024 * 1024,
     '사진 용량이 큽니다. 사진 수를 줄여 주세요.',
   );
-  const jpeg = (value) =>
-    typeof value === 'string' &&
-    value.length < 2_500_000 &&
-    value.startsWith('/9j/') &&
-    /^[A-Za-z0-9+/]+={0,2}$/.test(value);
   if (
     !Array.isArray(input?.images) ||
     input.images.length < 2 ||
@@ -155,7 +160,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, await developmentSnapshot(journal, projectRoot));
     if (
       req.method !== 'POST' ||
-      !['/api/analyze', '/api/development/updates'].includes(path)
+      !['/api/analyze', '/api/semantic', '/api/development/updates'].includes(path)
     )
       return json(res, 404, { error: '찾을 수 없습니다.' });
     const origin = req.headers.origin;
@@ -177,10 +182,18 @@ const server = http.createServer(async (req, res) => {
     const abort = new AbortController();
     res.on('close', () => abort.abort());
     try {
-      const input = await references(req);
+      const semantic = path === '/api/semantic';
+      const input = semantic
+        ? await readJson(req, 2_510_000, '사진 보드의 용량이 너무 큽니다.')
+        : await references(req);
+      if (semantic && !jpeg(input?.sheet))
+        throw badInput('JPEG 사진 보드가 필요합니다.');
       const modelState = await health();
       if (!modelState.ready)
         throw badInput(`로컬 모델을 준비해 주세요. ollama pull ${model}`, 503);
+      const options = { url, model, modelDigest: modelState.modelDigest, signal: abort.signal };
+      if (semantic)
+        return json(res, 200, await matchPhrases(options, input.sheet));
       res.writeHead(200, {
         'Content-Type': 'application/x-ndjson; charset=utf-8',
       });
@@ -188,16 +201,7 @@ const server = http.createServer(async (req, res) => {
         if (!res.destroyed) res.write(`${JSON.stringify(event)}\n`);
       };
       try {
-        await analyze(
-          {
-            url,
-            model,
-            modelDigest: modelState.modelDigest,
-            signal: abort.signal,
-          },
-          input,
-          emit,
-        );
+        await analyze(options, input, emit);
       } catch (error) {
         emit({
           type: 'error',

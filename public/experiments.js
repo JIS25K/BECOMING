@@ -1,7 +1,10 @@
 // Both stores commit together. Listing experiments never loads their photos.
-function openArchive() {
+const discovery = 'becoming-experiments';
+const semantic = 'becoming-semantic';
+
+function openArchive(database) {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('becoming-experiments', 1);
+    const request = indexedDB.open(database, 1);
     request.onupgradeneeded = () => {
       request.result.createObjectStore('index', { keyPath: 'id' });
       request.result.createObjectStore('runs', { keyPath: 'id' });
@@ -10,8 +13,8 @@ function openArchive() {
     request.onerror = () => reject(request.error);
   });
 }
-async function transaction(stores, mode, work) {
-  const db = await openArchive();
+async function transaction(stores, mode, work, database = discovery) {
+  const db = await openArchive(database);
   try {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(stores, mode);
@@ -35,12 +38,12 @@ async function transaction(stores, mode, work) {
   }
 }
 const stores = ['index', 'runs'];
-export function listExperiments() {
+export function listExperiments(database = discovery) {
   return transaction(['index'], 'readonly', (tx, done) => {
     const request = tx.objectStore('index').getAll();
     request.onsuccess = () =>
       done(request.result.sort((a, b) => b.created - a.created));
-  });
+  }, database);
 }
 export function saveExperiment(photos, result, answers) {
   const id = crypto.randomUUID();
@@ -59,7 +62,7 @@ export function saveExperiment(photos, result, answers) {
     done(meta);
   });
 }
-export function readExperiment(id) {
+export function readExperiment(id, database = discovery) {
   return transaction(stores, 'readonly', (tx, done) => {
     const meta = tx.objectStore('index').get(id),
       run = tx.objectStore('runs').get(id);
@@ -67,9 +70,9 @@ export function readExperiment(id) {
       done(
         run.result && meta.result ? { ...run.result, meta: meta.result } : null,
       );
-  });
+  }, database);
 }
-function updateMeta(meta, patch) {
+function updateMeta(meta, patch, database = discovery) {
   return transaction(['index'], 'readwrite', (tx, done, abort) => {
     const index = tx.objectStore('index'),
       request = index.get(meta.id);
@@ -86,7 +89,22 @@ function updateMeta(meta, patch) {
       index.put(updated);
       done(updated);
     };
-  });
+  }, database);
+}
+export const listSemanticRuns = () => listExperiments(semantic);
+export const readSemanticRun = (id) => readExperiment(id, semantic);
+export function saveSemanticChoices(photos, choices) {
+  const id = crypto.randomUUID();
+  const meta = { id, created: Date.now(), revision: 0 };
+  const run = { id, photos, choices };
+  return transaction(stores, 'readwrite', (tx, done) => {
+    tx.objectStore('runs').add(run);
+    tx.objectStore('index').add(meta);
+    done({ ...run, meta });
+  }, semantic);
+}
+export function saveSemanticResult(meta, result) {
+  return updateMeta(meta, { result }, semantic);
 }
 export function saveAnswers(meta, answers) {
   return updateMeta(meta, { answers });

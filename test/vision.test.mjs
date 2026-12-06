@@ -48,3 +48,42 @@ test('uses the board for A and one photo at a time for B, with traceable IDs', a
   assert.equal(done.rows[0].fit, '유연하고 여유로운 핏');
   assert.equal(done.rows[1].texture, '판단 보류');
 });
+
+test('matches each fixed phrase independently on the identical three-photo board', async (t) => {
+  const { matchPhrases } = await import('../lib/vision.mjs');
+  const prompts = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const message = JSON.parse(init.body).messages.at(-1);
+    assert.deepEqual(message.images, ['identical-board']);
+    prompts.push(message.content);
+    return Response.json({
+      message: {
+        content: JSON.stringify({
+          position: prompts.length === 1 ? 'top-right' : 'bottom-left',
+          reason: '재킷의 선이 또렷하다.',
+        }),
+      },
+    });
+  });
+  const result = await matchPhrases(
+    {
+      url: 'http://localhost',
+      model: 'test',
+      modelDigest: 'digest',
+      signal: new AbortController().signal,
+    },
+    'identical-board',
+  );
+  assert.deepEqual(
+    result.choices.map((item) => [item.phrase, item.photo]),
+    [
+      ['단정하고 지적인', 2],
+      ['단정하고 부드러운', 3],
+    ],
+  );
+  assert.match(prompts[0], /단정하고 지적인/);
+  assert.doesNotMatch(prompts[0], /단정하고 부드러운/);
+  assert.match(prompts[1], /단정하고 부드러운/);
+  assert.doesNotMatch(prompts[1], /단정하고 지적인/);
+  assert.equal(result.modelDigest, 'digest');
+});
