@@ -6,7 +6,8 @@
 
 Node.js 22 이상에서 `npm start`로 로컬 연구 서버를 실행합니다. 별도 npm 패키지 설치 없이 실행됩니다. 사용할 모델을 회차 시작 전에 선택합니다.
 
-- **강모델.** 프로젝트 루트의 Git 제외 파일 `.env`에 `GEMINI_API_KEY`를 설정합니다. 해당 키의 Google Cloud 프로젝트에 활성 결제 계정이 연결됐음을 운영자가 확인한 뒤 `GEMINI_PAID_PROJECT=true`를 설정하고 서버를 다시 시작합니다. 이 설정은 운영자 확인을 기록하며 결제 상태를 자동 조회하지 않습니다. 기본 모델은 `gemini-3.1-pro-preview`이며 `GEMINI_MODEL`로 접근 가능한 이미지 입력·구조화 출력 모델을 지정할 수 있습니다. 프로젝트 할당량과 예산을 먼저 확인하세요. [Google 모델 카드](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview) · [유료 서비스 데이터 처리 조건](https://ai.google.dev/gemini-api/terms#paid-services)
+- **OpenAI.** 프로젝트 루트의 Git 제외 파일 `.env`에 `OPENAI_API_KEY`를 설정한 뒤 서버를 다시 시작합니다. Responses 쓰기 권한으로 실행합니다. 기본 모델은 `gpt-5.4`이며 `OPENAI_MODEL`로 이미지와 구조화 출력을 지원하는 다른 모델을 지정할 수 있습니다. 요청마다 `store: false`를 사용하고 응답의 모델 ID와 토큰 사용량을 회차에 저장합니다. [모델 정보와 단가](https://developers.openai.com/api/docs/models/gpt-5.4.md) · [데이터 처리 조건](https://developers.openai.com/api/docs/guides/your-data)
+- **Gemini.** 프로젝트 루트의 Git 제외 파일 `.env`에 `GEMINI_API_KEY`를 설정합니다. 해당 키의 Google Cloud 프로젝트에 활성 결제 계정이 연결됐음을 운영자가 확인한 뒤 `GEMINI_PAID_PROJECT=true`를 설정하고 서버를 다시 시작합니다. 이 설정은 운영자 확인을 기록하며 결제 상태를 자동 조회하지 않습니다. 기본 모델은 `gemini-3.1-pro-preview`이며 `GEMINI_MODEL`로 접근 가능한 이미지 입력·구조화 출력 모델을 지정할 수 있습니다. 프로젝트 할당량과 예산을 먼저 확인하세요. [Google 모델 카드](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview) · [유료 서비스 데이터 처리 조건](https://ai.google.dev/gemini-api/terms#paid-services)
 - **기기 내 모델.** 설치된 Ollama 비전 모델을 선택할 수 있습니다. Gemini 경로에는 Ollama 설치가 필요하지 않습니다. 로컬 실행 방법은 아래에 있습니다.
 - **자료와 동의.** 생성 예시로 체험하거나 사용 권한·등장인물 동의를 확보한 실제 사진으로 교체합니다. 장면·현재 룩·제약을 확인하고 회차별 수신자와 처리 조건에 동의하면 시작합니다. 분석은 선택한 모델에서 이루어집니다. 서버는 회차를 파일에 기록하지 않습니다. 브라우저에 저장한 회차는 같은 주소·프로필에서 다시 열거나 삭제할 수 있습니다.
 
@@ -18,9 +19,9 @@ Node.js 22 이상에서 `npm start`로 로컬 연구 서버를 실행합니다. 
 
 ## 현재 개발 단계
 
-실행 동선은 구현됐고 강모델 및 실제 참여자의 효용 검증은 대기 중입니다. 로컬 2B 모델의 생성 예시 회차에서는 교정 후 새 사진 예측이 달라졌지만 마지막 제안이 구체적인 동작을 설명하지 못했습니다. [개발 로드맵](docs/v0.2/roadmap.md) · [엔진 명세](docs/v0.2/engine-spec.md) · [스프린트 관측과 다음 판단](docs/v0.2/sprint-01.md)
+GPT-5.4로 공개 생성 예시 한 회차를 완주했습니다. 같은 피드백을 받은 직접 AI와 BECOMING 모두 소매를 1~2cm 드러내는 방법을 제안했습니다. 어떤 과정이 실제 참여자에게 더 유용한지는 미검증입니다. 로컬 2B 모델의 생성 예시 회차에서는 교정 후 새 사진 예측이 달라졌지만 마지막 제안이 구체적인 동작을 설명하지 못했습니다. [개발 로드맵](docs/v0.2/roadmap.md) · [엔진 명세](docs/v0.2/engine-spec.md) · [스프린트 관측과 다음 판단](docs/v0.2/sprint-01.md)
 
-`npm test`로 모델 계약 등 단위 검사를 실행합니다. Chrome과 Playwright가 있는 환경에서 서버를 실행한 뒤 `node checks/discovery.mjs`로 모의 응답을 사용한 복원·실패 복구를 검사합니다. `DISCOVERY_LIVE=local` 또는 `DISCOVERY_LIVE=gemini`를 지정하면 공개 생성 예시와 자동 선택으로 실제 모델을 호출합니다. Gemini 검사는 해당 유료 프로젝트에 청구될 수 있습니다. `LAB_ORIGIN`과 `PLAYWRIGHT_MODULE`로 주소와 설치 경로를 지정할 수 있습니다.
+`npm test`로 모델 계약 등 단위 검사를 실행합니다. Chrome과 Playwright가 있는 환경에서 서버를 실행한 뒤 `node checks/discovery.mjs`로 모의 응답을 사용한 복원·실패 복구를 검사합니다. `DISCOVERY_LIVE=openai`, `DISCOVERY_LIVE=gemini` 또는 `DISCOVERY_LIVE=local`을 지정하면 공개 생성 예시와 자동 선택으로 실제 모델을 호출합니다. 외부 API 검사는 선택한 프로젝트에 청구될 수 있습니다. `LAB_ORIGIN`과 `PLAYWRIGHT_MODULE`로 주소와 설치 경로를 지정할 수 있습니다.
 
 [개발 대시보드](http://127.0.0.1:4173/dashboard)에서 지금 할 일, 바로 다음 단계와 완료 기준을 확인할 수 있습니다. 개발 항목과 검증 기준은 독립적으로 기록하며, 한 단계에 연결된 항목이 모두 끝나면 다음 단계가 강조됩니다. 공개 개발 현황은 기능 변경과 같은 커밋에서 `lib/roadmap.mjs`에 반영합니다. 화면에서 직접 남긴 진행 기록은 Git에서 제외된 `.local/development/`에 저장됩니다.
 

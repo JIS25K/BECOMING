@@ -112,30 +112,42 @@ for (const key of Object.keys(groups)) {
   };
 }
 function updateTerms() {
-  const cloud = $('provider').value === 'gemini',
-    provider = config[$('provider').value];
-  $('availability').textContent =
-    provider.model +
-    ' · ' +
-    (cloud
-      ? provider.ready
+  const selected = $('provider').value,
+    provider = config[selected];
+  const settings = {
+    openai: {
+      status: provider.ready
+        ? '서버에 OpenAI API 키가 설정되었습니다.'
+        : '서버의 .env에 OPENAI_API_KEY를 설정하고 다시 시작하세요.',
+      terms:
+        '사진 보드와 해당 단계의 응답은 OpenAI API가 처리합니다. 응답 저장을 끄고 요청합니다. API 데이터는 기본적으로 모델 학습에 쓰이지 않으며, 안전 모니터링 로그에는 통상 최대 30일간 보관될 수 있습니다. ',
+      link: 'https://developers.openai.com/api/docs/guides/your-data',
+      label: 'OpenAI 데이터 처리 조건',
+    },
+    gemini: {
+      status: provider.ready
         ? '유료 프로젝트 사용 설정됨'
-        : '연결 전입니다. 서버의 .env에 GEMINI_API_KEY와 GEMINI_PAID_PROJECT=true를 설정하고 다시 시작하세요.'
-      : '이 기기에 설치된 Ollama 비전 모델로 실행합니다.');
+        : '서버의 .env에 GEMINI_API_KEY와 GEMINI_PAID_PROJECT=true를 설정하고 다시 시작하세요.',
+      terms:
+        '처리 수신자는 Google Gemini API입니다. 유료 서비스의 입력·출력은 제품 개선에 쓰이지 않으며, 안전·법적 목적으로 일정 기간 기록되거나 다른 국가에서 처리될 수 있습니다. 이미 보낸 자료에는 제공자 보관 조건이 적용됩니다. ',
+      link: 'https://ai.google.dev/gemini-api/terms#paid-services',
+      label: 'Google 데이터 처리 조건',
+    },
+    local: {
+      status: '이 기기에 설치된 Ollama 비전 모델로 실행합니다.',
+      terms: '선택한 Ollama 모델은 이 기기의 루프백 서버에서 처리합니다.',
+    },
+  }[selected];
+  $('availability').textContent = provider.model + ' · ' + settings.status;
   const terms = $('terms');
-  terms.replaceChildren();
-  if (cloud) {
-    terms.append(
-      '처리 수신자는 Google Gemini API입니다. 유료 서비스의 입력·출력은 제품 개선에 쓰이지 않으며, 안전·법적 목적으로 일정 기간 기록되거나 다른 국가에서 처리될 수 있습니다. 이미 보낸 자료에는 제공자 보관 조건이 적용됩니다. ',
-    );
-    const link = element('a', 'Google 데이터 처리 조건');
-    link.href = 'https://ai.google.dev/gemini-api/terms#paid-services';
+  terms.replaceChildren(settings.terms);
+  if (settings.link) {
+    const link = element('a', settings.label);
+    link.href = settings.link;
     link.target = '_blank';
     link.rel = 'noopener';
     terms.append(link);
-  } else
-    terms.textContent =
-      '선택한 Ollama 모델은 이 기기의 루프백 서버에서 처리합니다.';
+  }
   $('start').disabled =
     busy || !provider.ready || !$('consent').checked || !$('rights').checked;
 }
@@ -740,6 +752,7 @@ async function init() {
   const res = await fetch('/api/discovery');
   if (!res.ok) throw Error('모델 설정을 불러올 수 없습니다.');
   config = await res.json();
+  if (config.openai?.ready) $('provider').value = 'openai';
   const id = new URLSearchParams(location.search).get('run');
   if (id) {
     run = await readExperiment(id, personalArchive);

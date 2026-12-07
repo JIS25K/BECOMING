@@ -8,8 +8,8 @@ const { chromium } = await import(
 );
 const live = process.env.DISCOVERY_LIVE,
   origin = process.env.LAB_ORIGIN || 'http://127.0.0.1:4173';
-if (live && !['gemini', 'local'].includes(live))
-  throw Error('DISCOVERY_LIVE must be gemini or local');
+if (live && !['openai', 'gemini', 'local'].includes(live))
+  throw Error('DISCOVERY_LIVE must be openai, gemini or local');
 const dir = await mkdtemp(join(tmpdir(), 'becoming-personal-'));
 const requests = [],
   errors = [],
@@ -55,6 +55,7 @@ async function launch() {
       if (req.method() === 'GET')
         return route.fulfill({
           json: {
+            openai: { ready: true, model: 'fixture' },
             gemini: { ready: true, model: 'fixture' },
             local: { ready: true, model: 'fixture-local' },
             consentVersion: 'personal-discovery-1',
@@ -72,7 +73,7 @@ async function launch() {
         json: {
           job,
           output: outputs[job],
-          provider: 'gemini',
+          provider: req.postDataJSON().provider,
           model: 'fixture',
           promptVersion: 'fixture',
           elapsedMs: 1,
@@ -115,6 +116,11 @@ try {
   await page.locator('#rights').check();
   await page.locator('#consent').check();
   assert.equal(requests.length, 0);
+  assert.equal(
+    await btn('회차 시작').isEnabled(),
+    true,
+    'Selected provider is not configured or consent is incomplete',
+  );
   await btn('회차 시작').click();
   await btn('추구미 가설과 비교 사진 찾기').click();
   await Promise.race([
@@ -185,6 +191,13 @@ try {
   await page
     .getByRole('heading', { name: '같은 피드백으로 만든 두 제안' })
     .waitFor();
+  if (process.env.DISCOVERY_SCREENSHOT) {
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await page
+      .getByRole('heading', { name: '같은 피드백으로 만든 두 제안' })
+      .locator('..')
+      .screenshot({ path: process.env.DISCOVERY_SCREENSHOT });
+  }
   assert.equal(
     await page.getByLabel(/^결정한 이유/).inputValue(),
     '자동화된 동선 검사',
@@ -201,7 +214,8 @@ try {
   assert.equal(requests.length, count);
   assert.deepEqual(errors, []);
   if (live)
-    for (const x of observations) console.log(x.job, JSON.stringify(x.output));
+    for (const x of observations)
+      console.log(x.job, JSON.stringify(x.output), JSON.stringify(x.usage));
   console.log(
     'PASS · consent, withheld predictions, matched inputs, feedback, local assessment, restart and deletion',
     live || 'fixture',

@@ -147,3 +147,119 @@ test('rejects invented outputs and selections, permits abstention, and keeps loc
   );
   assert.equal(result.model, 'fixture');
 });
+
+test('OpenAI uses a server-side key, stateless Responses and the same starting board for both methods', async () => {
+  const credentials = { OPENAI_API_KEY: 'unit-test-only' };
+  const model = discoveryConfig(credentials).openai.model;
+  assert.deepEqual(discoveryConfig(credentials).openai, { model, ready: true });
+  assert.ok(!discoveryConfig({}).openai.ready);
+  const inputs = [];
+  for (const job of ['direct', 'discovery']) {
+    const result = await runDiscovery(
+      { ...full, job, model, provider: 'openai' },
+      {
+        env: credentials,
+        signal: new AbortController().signal,
+        request: async (url, opts) => {
+          assert.equal(url, 'https://api.openai.com/v1/responses');
+          assert.equal(opts.headers.Authorization, 'Bearer unit-test-only');
+          const payload = JSON.parse(opts.body);
+          assert.equal(payload.model, model);
+          assert.equal(payload.store, false);
+          assert.equal(payload.text.format.strict, true);
+          assert.equal(payload.text.format.schema.additionalProperties, false);
+          assert.ok(!JSON.stringify(payload).includes('unit-test-only'));
+          const [text, image] = payload.input[0].content;
+          assert.equal(
+            image.image_url,
+            'data:image/jpeg;base64,' + first.board,
+          );
+          assert.deepEqual(JSON.parse(text.text.split('\n').at(-1)), {
+            context: first.context,
+          });
+          return Response.json({
+            status: 'completed',
+            model: 'served-snapshot',
+            usage: { input_tokens: 10, output_tokens: 5 },
+            output: [
+              { type: 'reasoning', summary: [] },
+              {
+                type: 'message',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: JSON.stringify(job === 'direct' ? plan : h),
+                  },
+                ],
+              },
+            ],
+          });
+        },
+      },
+    );
+    assert.equal(result.model, 'served-snapshot');
+    assert.equal(result.usage.input_tokens, 10);
+    inputs.push(result.inputHash);
+  }
+  assert.equal(inputs[0], inputs[1]);
+});
+test('OpenAI refuses a missing key, stale consent, quota errors and partial outputs', async () => {
+  const input = {
+    ...first,
+    provider: 'openai',
+    model: discoveryConfig({}).openai.model,
+  };
+  const options = {
+    env: { OPENAI_API_KEY: 'unit-test-only' },
+    signal: new AbortController().signal,
+  };
+  await assert.rejects(
+    runDiscovery(input, {
+      ...options,
+      env: {},
+      request: () => assert.fail('unexpected transport'),
+    }),
+    { status: 503 },
+  );
+  await assert.rejects(
+    runDiscovery(
+      { ...input, rights: false },
+      { ...options, request: () => assert.fail('unexpected transport') },
+    ),
+    { status: 403 },
+  );
+  await assert.rejects(
+    runDiscovery(input, {
+      ...options,
+      request: async () =>
+        Response.json(
+          { error: { code: 'insufficient_quota' } },
+          { status: 429 },
+        ),
+    }),
+    /크레딧/,
+  );
+  await assert.rejects(
+    runDiscovery(input, {
+      ...options,
+      request: async () => Response.json({ status: 'incomplete' }),
+    }),
+    /완료되지/,
+  );
+  await assert.rejects(
+    runDiscovery(input, {
+      ...options,
+      request: async () =>
+        Response.json({
+          status: 'completed',
+          output: [
+            {
+              type: 'message',
+              content: [{ type: 'refusal', refusal: 'refusal' }],
+            },
+          ],
+        }),
+    }),
+    { status: 502 },
+  );
+});
