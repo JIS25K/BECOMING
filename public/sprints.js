@@ -16,7 +16,7 @@ function node(tag, text, className) {
   if (className) el.className = className
   return el
 }
-let last
+let last, committed, deviceReport
 const filter = byId('filter')
 const unfolded = new Set()
 
@@ -100,17 +100,76 @@ function draw(state) {
   byId('overview').hidden = false
   byId('layout').hidden = false
 }
+function updateDisplay() {
+  if (!committed) return
+  last = committed
+  if (deviceReport && deviceReport.revision === committed.head) {
+    const result =
+      deviceReport.outcome === 'pass'
+        ? '통과'
+        : deviceReport.outcome === 'fail'
+          ? '실패'
+          : '일부 확인'
+    last = {
+      ...committed,
+      sprints: committed.sprints.map((s) => ({
+        ...s,
+        items: s.items.map((i) =>
+          i.id === 'device'
+            ? {
+                ...i,
+                status: deviceReport.outcome === 'pass' ? 'done' : 'verify',
+                note:
+                  deviceReport.device +
+                  ' · 실기기 ' +
+                  result +
+                  ' · ' +
+                  dateFormat.format(new Date(deviceReport.observed)),
+                commit: deviceReport.revision,
+              }
+            : i,
+        ),
+      })),
+    }
+  }
+  draw(last)
+}
 window.showSprintState = function (state) {
   byId('error').hidden = true
-  if (last?.head === state.head && last.branch === state.branch) return
-  last = state
-  draw(state)
+  if (committed?.head === state.head && committed.branch === state.branch) return
+  committed = state
+  updateDisplay()
 }
 filter.addEventListener('change', () => {
   if (last) drawTasks()
 })
 const isFile = location.protocol === 'file:'
 if (isFile) byId('home').href = 'http://127.0.0.1:4173/'
+const panel = byId('device-test')
+function openPhonePanel() {
+  if (location.hash === '#device-test') {
+    panel.open = true
+    panel.scrollIntoView({ block: 'start' })
+  }
+}
+openPhonePanel()
+window.addEventListener('hashchange', openPhonePanel)
+if (isFile) {
+  const link = node('a', '로컬 대시보드에서 실기기 결과 열기')
+  link.href = 'http://127.0.0.1:4173/sprints.html#device-test'
+  byId('device-info').replaceChildren(link)
+} else {
+  import('./device-test.js')
+    .then((module) =>
+      module.setupDeviceTest((report) => {
+        deviceReport = report
+        updateDisplay()
+      }),
+    )
+    .catch(() => {
+      byId('device-info').textContent = '실기기 입력 화면을 열지 못했어요. 다시 열어 주세요.'
+    })
+}
 let fetching = false
 function loadState() {
   if (fetching || document.hidden) return

@@ -32,6 +32,55 @@
           <div id="counts"></div>
         </div>
       </section>
+      <details class="device-test" id="device-test">
+        <summary>휴대폰 실기기 테스트 <span id="device-status">결과 기록</span></summary>
+        <p id="device-info" role="status">실기기 결과를 여는 중…</p>
+        <p id="phone-invite" hidden>
+          같은 Wi-Fi의 휴대폰에서 열 주소<br /><a id="phone-url"></a><br /><img
+            id="phone-qr"
+            width="180"
+            height="180"
+            alt="휴대폰 카메라로 스캔할 접속 QR 코드"
+          />
+        </p>
+        <div id="device-tools" hidden>
+          <p>
+            앱을 새 탭에서 테스트한 뒤 이 탭으로 돌아와 결과를 남겨 주세요. 접속에 실패한 경우에는
+            Mac에서 기록할 수 있어요.
+          </p>
+          <a class="test-open" href="/?device-test=1" target="_blank" rel="noopener"
+            >앱 열기 · 재열람 ↗</a
+          >
+          <form id="device-form">
+            <label
+              >기기 · OS · 브라우저
+              <input
+                name="device"
+                maxlength="100"
+                required
+                placeholder="예: iPhone 15 · iOS 18 · Safari"
+            /></label>
+            <div id="device-steps"></div>
+            <label
+              >실패한 위치 또는 메모 <small>(선택)</small
+              ><textarea
+                name="note"
+                maxlength="800"
+                rows="2"
+                placeholder="어떤 동작에서 무엇이 보였나요?"
+              ></textarea>
+            </label>
+            <label class="verify-check"
+              ><input name="physical" type="checkbox" required /> 실제 휴대폰에서 직접 확인한
+              결과입니다.</label
+            >
+            <button class="test-open" type="submit">결과 저장</button>
+            <span id="device-message" role="status"></span>
+          </form>
+          <h3>실기기 기록</h3>
+          <div id="device-history"></div>
+        </div>
+      </details>
       <div class="layout" id="layout" hidden>
         <section aria-label="스프린트별 작업">
           <div class="head">

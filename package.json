@@ -14,10 +14,13 @@
     "test:browser": "npm run build && node test/journey.mjs && node test/sprints-browser.mjs",
     "typecheck": "tsc --noEmit",
     "sprint:file": "node scripts/sprint-file.mjs",
-    "sprint:setup": "node scripts/sprint-file.mjs --install"
+    "sprint:setup": "node scripts/sprint-file.mjs --install",
+    "start:phone": "npm run build && node --env-file-if-exists=.env src/main.ts --phone",
+    "test:phone": "npm run build && node test/phone-browser.mjs"
   },
   "dependencies": {
     "fastify": "^5.6.2",
+    "qrcode-generator": "^2.0.4",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "sharp": "0.34.5"

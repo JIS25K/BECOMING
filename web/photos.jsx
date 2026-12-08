@@ -1,8 +1,9 @@
+import { clientId } from '../public/client-id.js'
 import React, { useEffect, useRef, useState } from 'react'
 
 export async function photoEntry(file) {
   const url = URL.createObjectURL(file)
-  const item = { id: crypto.randomUUID(), file, url, crop: false, x: 50, y: 50, error: '' }
+  const item = { id: clientId(), file, url, crop: false, x: 50, y: 50, error: '' }
   try {
     if (
       !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||

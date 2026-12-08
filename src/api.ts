@@ -1,3 +1,5 @@
+import { deviceTests } from './device-tests.ts'
+import type { phoneAccess } from './phone.ts'
 import Fastify from 'fastify'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -48,6 +50,7 @@ function parseClaim(v: any): Claim {
   }
 }
 type Options = {
+  phone?: ReturnType<typeof phoneAccess>
   folder: string
   vision?: typeof readPhoto
   visionAvailable?: boolean
@@ -74,7 +77,10 @@ export function createApp(opts: Options) {
       .header('Referrer-Policy', 'no-referrer')
       .header('Cross-Origin-Resource-Policy', 'same-origin')
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-      const expected = opts.origin || 'http://' + req.headers.host
+      const expected =
+        opts.phone && req.raw.socket.localAddress === opts.phone.address
+          ? opts.phone.origin
+          : opts.origin || 'http://' + req.headers.host
       if (req.headers.origin !== expected) fail(403, '이 보드를 연 화면에서 다시 시도해 주세요.')
     }
   })
@@ -114,7 +120,11 @@ export function createApp(opts: Options) {
   }
   app.get('/v1/me/current', async (req, reply) => {
     if (!owner(req)) {
-      const secure = opts.origin?.startsWith('https:') ? '; Secure' : ''
+      const secure =
+        opts.origin?.startsWith('https:') &&
+        !(opts.phone && req.raw.socket.localAddress === opts.phone.address)
+          ? '; Secure'
+          : ''
       reply.header(
         'Set-Cookie',
         'becoming=' +
@@ -477,6 +487,7 @@ export function createApp(opts: Options) {
   )
   app.delete('/v1/profiles/:id/evidence/:event', async (req, reply) => remove(req, reply, 'event'))
   app.delete('/v1/profiles/:id', async (req, reply) => remove(req, reply, 'profile'))
+  deviceTests(app, s.db, opts.phone)
   const readSprints = sprintReader(process.cwd())
   app.get('/sprint-state.js', async (_req, reply) =>
     reply.type('text/javascript; charset=utf-8').send(await readSprints()),
@@ -485,6 +496,8 @@ export function createApp(opts: Options) {
     ['/', ['public/index.html', 'text/html; charset=utf-8']],
     ['/app.js', ['.local/ui/app.js', 'text/javascript']],
     ['/sprints.html', ['public/sprints.html', 'text/html; charset=utf-8']],
+    ['/client-id.js', ['public/client-id.js', 'text/javascript']],
+    ['/device-test.js', ['public/device-test.js', 'text/javascript']],
     ['/sprints.css', ['public/sprints.css', 'text/css']],
     ['/sprints.js', ['public/sprints.js', 'text/javascript']],
     ['/mark.webp', ['public/mark.webp', 'image/webp']],

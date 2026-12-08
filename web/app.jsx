@@ -1,3 +1,4 @@
+import { clientId } from '../public/client-id.js'
 import { ChangeHistory } from './history.jsx'
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -133,7 +134,7 @@ function App() {
       method,
       headers: {
         'Content-Type': binary ? body.type : 'application/json',
-        'Idempotency-Key': crypto.randomUUID(),
+        'Idempotency-Key': clientId(),
         'X-Base-Version': String(profile.version),
         ...extra,
       },
@@ -550,6 +551,11 @@ function App() {
         </div>
       </header>
       <main aria-busy={!!busy || opening}>
+        {new URLSearchParams(location.search).has('device-test') && (
+          <p className="hint">
+            <a href="/sprints.html#device-test">실기기 체크리스트로 돌아가기</a>
+          </p>
+        )}
         {error && (
           <div role="alert" className="message">
             {error}{' '}

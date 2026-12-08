@@ -22,6 +22,8 @@ try {
     'scripts/sprint-file.mjs',
     'public/sprints.html',
     'public/sprints.js',
+    'public/device-test.js',
+    'public/client-id.js',
     'public/sprints.css',
     'public/mark.webp',
   ]) {
@@ -49,7 +51,7 @@ try {
   const script = resolve('src/main.ts')
   server = spawn(process.execPath, [script], {
     cwd: root,
-    env: { ...process.env, PORT: '0', BECOMING_DATA_DIR:join(root,'database') },
+    env: { ...process.env, PORT: '0', BECOMING_DATA_DIR: join(root, 'database') },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   const url = await new Promise((resolve, reject) => {
@@ -75,8 +77,8 @@ try {
     await page.getByText('체크리스트 시작', { exact: true }).waitFor()
     await page.getByRole('combobox', { name: '작업 상태', exact: true }).selectOption('verify')
     assert.equal(await page.locator('#checklist li').count(), 1)
-    await page.locator('summary').first().click()
-    await page.locator('details[open]').first().waitFor()
+    await page.locator('#checklist summary').first().click()
+    await page.locator('#checklist details[open]').first().waitFor()
   }
   // Uncommitted catalog edits must not leak into either dashboard.
   await writeFile(join(root, 'docs/sprints.json'), JSON.stringify({ ...catalog, sprints: [] }))

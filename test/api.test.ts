@@ -330,3 +330,56 @@ test('reference choice is grounded in the offered comparison; unrelated images u
   assert.equal(local.result.next.kind, 'ask')
   assert.equal(local.result.next.clarification, undefined)
 })
+
+test('device reports keep manual stage results across restart, reject empty outcomes, and deduplicate retries', async (t) => {
+  const f = await fixture(t),
+    a = await f.makeUser()
+  const guide = (await a.send('GET', '/device-tests')).json()
+  assert.deepEqual(guide.reports, [])
+  const checks = Object.fromEntries(guide.steps.map((s: { id: string }) => [s.id, 'untested']))
+  const body = {
+    id: 'a'.repeat(32),
+    device: '테스트 단말 · Safari',
+    note: '테스트 기록',
+    checks,
+    revision: guide.revision,
+    physical: true,
+  }
+  assert.equal((await a.send('POST', '/device-tests', body)).statusCode, 400)
+  checks.open = 'pass'
+  checks.photo = 'fail'
+  assert.equal(
+    (await a.send('POST', '/device-tests', { ...body, physical: false })).statusCode,
+    400,
+  )
+  assert.equal(
+    (await a.send('POST', '/device-tests', { ...body, revision: 'old' })).statusCode,
+    409,
+  )
+  assert.equal(
+    (await a.send('POST', '/device-tests', body, { origin: 'http://unrelated.test' })).statusCode,
+    403,
+  )
+  assert.equal((await a.send('POST', '/device-tests', body)).statusCode, 201)
+  assert.equal((await a.send('POST', '/device-tests', body)).statusCode, 200)
+  assert.equal(
+    (await a.send('POST', '/device-tests', { ...body, note: '다른 시도' })).statusCode,
+    409,
+  )
+  await f.restart()
+  const result = (await a.send('GET', '/device-tests')).json().reports
+  assert.equal(result.length, 1)
+  assert.equal(result[0].outcome, 'fail')
+  assert.deepEqual(result[0].checks, checks)
+  assert.equal(
+    (
+      await a.send('POST', '/device-tests', {
+        ...body,
+        id: 'b'.repeat(32),
+        checks: { ...checks, photo: 'untested' },
+      })
+    ).statusCode,
+    201,
+  )
+  assert.equal((await a.send('GET', '/device-tests')).json().reports[0].outcome, 'partial')
+})
