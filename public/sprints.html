@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f8f6f2" />
+    <link rel="icon" href="mark.webp" />
+    <title>스프린트 체크리스트 · BECOMING</title>
+    <link rel="stylesheet" href="sprints.css" />
+    <script src="sprints.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a id="home" class="wordmark" href="/"><img src="mark.webp" alt="" /> BECOMING</a
+        ><span class="mast">개발 현황</span>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="intro">
+        <div>
+          <h1>스프린트 체크리스트</h1>
+          <p id="revision" aria-live="polite">커밋 기록을 읽는 중…</p>
+        </div>
+        <a class="repo" href="https://github.com/JIS25K/BECOMING">저장소 열기 ↗</a>
+      </div>
+      <p id="error" role="status" hidden></p>
+      <section id="overview" aria-label="전체 진행률" hidden>
+        <div class="numbers"><span>완료한 작업</span><strong id="total"></strong></div>
+        <div class="meter-wrap">
+          <progress id="progress" aria-label="체크리스트 완료율" max="1" value="0"></progress>
+          <div id="counts"></div>
+        </div>
+      </section>
+      <div class="layout" id="layout" hidden>
+        <section aria-label="스프린트별 작업">
+          <div class="head">
+            <h2>작업 목록</h2>
+            <label
+              >상태
+              <select id="filter" aria-label="작업 상태">
+                <option value="all">전체</option>
+                <option value="doing">진행 중</option>
+                <option value="verify">검증 대기</option>
+                <option value="todo">예정</option>
+                <option value="done">완료</option>
+              </select></label
+            >
+          </div>
+          <div id="checklist"></div>
+        </section>
+        <aside>
+          <div class="head"><h2>최근 커밋</h2></div>
+          <ol id="activity"></ol>
+        </aside>
+      </div>
+      <noscript>커밋 기록과 체크리스트를 보려면 JavaScript를 켜 주세요.</noscript>
+    </main>
+  </body>
+</html>

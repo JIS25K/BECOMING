@@ -11,6 +11,7 @@ import {
   type Evidence,
   type Claim,
 } from './discovery.ts'
+import { sprintReader } from './sprints.ts'
 import { compareBoard } from './changes.ts'
 import type { Clarification, Choice } from './clarification.ts'
 import { openStore, type Profile } from './store.ts'
@@ -476,9 +477,16 @@ export function createApp(opts: Options) {
   )
   app.delete('/v1/profiles/:id/evidence/:event', async (req, reply) => remove(req, reply, 'event'))
   app.delete('/v1/profiles/:id', async (req, reply) => remove(req, reply, 'profile'))
+  const readSprints = sprintReader(process.cwd())
+  app.get('/sprint-state.js', async (_req, reply) =>
+    reply.type('text/javascript; charset=utf-8').send(await readSprints()),
+  )
   const files = new Map([
     ['/', ['public/index.html', 'text/html; charset=utf-8']],
     ['/app.js', ['.local/ui/app.js', 'text/javascript']],
+    ['/sprints.html', ['public/sprints.html', 'text/html; charset=utf-8']],
+    ['/sprints.css', ['public/sprints.css', 'text/css']],
+    ['/sprints.js', ['public/sprints.js', 'text/javascript']],
     ['/mark.webp', ['public/mark.webp', 'image/webp']],
     ['/studio.css', ['public/studio.css', 'text/css']],
     ...references.map((r) => [r.image, ['public' + r.image, 'image/webp']] as [string, string[]]),

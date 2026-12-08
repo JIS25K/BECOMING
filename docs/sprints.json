@@ -1,0 +1,96 @@
+{
+  "since": "5a0fd0df85a774b1b4ae0312c140a16547cf8340",
+  "sprints": [
+    {
+      "name": "첫 번째 스프린트",
+      "title": "사진에서 비공개 보드까지",
+      "items": [
+        {
+          "id": "photo",
+          "title": "사진 선택·자르기·재인코딩",
+          "note": "Chrome에서 사진을 고르고 자른 후 저장한 이미지를 다시 열었다.",
+          "status": "done",
+          "commit": "dfcac0a85957762d03121bcec8d2426bac4ae1d4"
+        },
+        {
+          "id": "evidence",
+          "title": "목적별 근거 충족도 판단",
+          "note": "빈 입력, 직접 진술, 반복 행동, 상충하는 근거를 엔진 테스트로 확인했다.",
+          "status": "done",
+          "commit": "dfcac0a85957762d03121bcec8d2426bac4ae1d4"
+        },
+        {
+          "id": "vision",
+          "title": "사진 해석과 근거 연결",
+          "note": "생성한 리본 사진으로 OpenAI의 실제 응답과 원본 사진의 근거 ID를 확인했다.",
+          "status": "done",
+          "commit": "dfcac0a85957762d03121bcec8d2426bac4ae1d4"
+        },
+        {
+          "id": "board",
+          "title": "비공개 보드 저장·교정·재열람",
+          "note": "소유자 격리, 버전 충돌, 삭제와 서버 재시작 후 복구를 검증했다.",
+          "status": "done",
+          "commit": "dfcac0a85957762d03121bcec8d2426bac4ae1d4"
+        },
+        {
+          "id": "device",
+          "title": "실제 휴대폰에서 사진 여정 확인",
+          "note": "모바일 화면 크기의 Chrome에서 여정을 확인했다. 실기기에서 사진 선택·저장·재열람을 별도로 확인한다.",
+          "status": "verify"
+        },
+        {
+          "id": "participants",
+          "title": "참여자가 자신의 기준을 설명하는지 관찰",
+          "note": "참여자가 새 장면에서 자신의 기준을 설명하는지, 질문에 어느 정도 수고가 들었는지 기록한다.",
+          "status": "todo"
+        },
+        {
+          "id": "onscreen",
+          "title": "모바일 온스크린 입력 타당성 검증",
+          "note": "실기기에서 관찰 범위, 누락과 동의 철회를 확인하는 병렬 연구 항목이다.",
+          "status": "todo"
+        }
+      ]
+    },
+    {
+      "name": "두 번째 스프린트",
+      "title": "보드 해석의 변화",
+      "items": [
+        {
+          "id": "versions",
+          "title": "저장 버전과 현재 판단 비교",
+          "note": "새 사진과 피드백을 보탠 초안과 저장본에서 달라진 뜻과 미정 사항을 대조했다.",
+          "status": "done",
+          "commit": "508b7e1e9e5e2ca01316adf23674632fbda21f43"
+        },
+        {
+          "id": "clarify",
+          "title": "뜻이 갈리는 지점에 레퍼런스·질문 제안",
+          "note": "서로 다른 사진 인상과 충돌하는 진술에서 해당 근거로 질문이 만들어지는지 검사했다.",
+          "status": "done",
+          "commit": "508b7e1e9e5e2ca01316adf23674632fbda21f43"
+        },
+        {
+          "id": "attribution",
+          "title": "선택·교정이 바꾼 판단 기록",
+          "note": "Chrome에서 선택한 뜻을 저장하고, 새로고침한 뒤 이전 버전의 변화와 선택 기록을 확인했다.",
+          "status": "done",
+          "commit": "508b7e1e9e5e2ca01316adf23674632fbda21f43"
+        }
+      ]
+    },
+    {
+      "name": "개발 운영",
+      "title": "스프린트 체크리스트",
+      "items": [
+        {
+          "id": "sprint-board",
+          "title": "커밋과 연결한 HTML 현황판",
+          "note": "열린 화면에서 새 커밋과 항목 상태를 불러오고, 로컬 파일과 서버 화면에서 같은 기록을 표시한다.",
+          "status": "todo"
+        }
+      ]
+    }
+  ]
+}
