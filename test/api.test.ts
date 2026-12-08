@@ -211,3 +211,122 @@ test('invalid request references fail and invalid model provenance stays unconfi
   assert.equal((await a.send('GET', '/jobs/' + deleted.json().job_id)).json().status, 'done')
   assert.equal((await a.send('GET', '/me/current')).json().profile, null)
 })
+
+test('draft and saved transitions attribute photo, conflict choice and correction; withdrawal scrubs previous versions', async (t) => {
+  const f = await fixture(t),
+    a = await f.makeUser(),
+    stranger = await f.makeUser()
+  const add = async (text: string, extra = {}) =>
+    (
+      await a.modify('POST', a.path + '/evidence', {
+        kind: 'statement',
+        source: 'board',
+        text,
+        ...extra,
+      })
+    ).json()
+  const save = () => a.modify('POST', a.path + '/versions', {})
+  const report = async (target: string) =>
+    (await a.send('GET', a.path + '/changes/' + target)).json()
+  const first = await add('강한 대비는 좋아요')
+  await save()
+  const photo = (
+    await a.modify('POST', a.assets, await sample(), { 'content-type': 'image/webp' })
+  ).json()
+  const pending = await a.analyze()
+  assert.equal(pending.result.next.clarification.kind, 'connection')
+  assert.ok((await report('draft')).changes.some((r: any) => r.label === '미정으로 남은 점'))
+  await a.modify('POST', a.path + '/answers', {
+    question_id: pending.id,
+    choice_id: first.event_id,
+  })
+  assert.equal((await a.analyze()).result.next.clarification, undefined)
+  await save()
+  const second = await add('강한 대비는 싫어요'),
+    q = await a.analyze()
+  assert.equal(q.result.next.clarification.kind, 'conflict')
+  assert.equal(
+    (await a.modify('POST', a.path + '/answers', { question_id: q.id, choice_id: 'unknown' }))
+      .statusCode,
+    400,
+  )
+  const choice = (
+    await a.modify('POST', a.path + '/answers', { question_id: q.id, choice_id: second.event_id })
+  ).json()
+  assert.equal(
+    (await a.modify('POST', a.path + '/answers', { question_id: q.id, choice_id: first.event_id }))
+      .statusCode,
+    409,
+  )
+  const intended = await a.analyze()
+  assert.deepEqual(intended.result.assessment.conflicts, [])
+  assert.deepEqual(intended.result.confirmed, [choice.event_id])
+  await add('공연장에서는 선명한 빛을 좋아해요', {
+    claim: {
+      text: '공연장에서는 선명한 빛을 좋아해요',
+      stance: 'want',
+      subject: '빛',
+      context: '공연장',
+      intents: ['view'],
+    },
+    supersedes: choice.event_id,
+  })
+  const preview = await report('draft')
+  assert.equal(preview.from, 2)
+  assert.ok(
+    preview.entries.some(
+      (e: any) =>
+        e.title === '비교에서 선택한 뜻' &&
+        e.question.includes('강한 대비') &&
+        e.changes.some((r: any) => r.label === '뜻이 갈리는 표현' && r.before.length),
+    ),
+  )
+  assert.ok(
+    preview.entries.some(
+      (e: any) =>
+        e.title === '사용자가 고친 표현' &&
+        e.changes.some((r: any) => r.label === '확인한 뜻' && r.before.length && r.after.length),
+    ),
+  )
+  await save()
+  assert.deepEqual(await report('3'), preview)
+  assert.deepEqual((await report('draft')).entries, [])
+  assert.equal((await stranger.send('GET', a.path + '/changes/3')).statusCode, 404)
+  assert.equal((await stranger.send('GET', a.path + '/versions')).statusCode, 404)
+  await f.restart()
+  assert.deepEqual(await report('3'), preview)
+  await a.modify('DELETE', a.path + '/evidence/' + photo.event_id, {})
+  assert.ok(!JSON.stringify(await report('2')).includes(photo.asset_id))
+  assert.ok(!JSON.stringify(await report('2')).includes(photo.event_id))
+})
+test('reference choice is grounded in the offered comparison; unrelated images use a question', async (t) => {
+  const f = await fixture(t, async (ref) => ({
+    ref,
+    detail: '부드러운 조명',
+    impression: '차분한 공기',
+    uncertainty: '',
+  }))
+  const a = await f.makeUser()
+  await a.modify('POST', a.assets, await sample(), {
+    'content-type': 'image/webp',
+    'x-vision-consent': 'yes',
+  })
+  const q = await a.analyze(),
+    proposal = q.result.next.clarification
+  assert.equal(proposal.kind, 'light')
+  const r = await a.modify(
+    'POST',
+    a.path + '/answers',
+    { question_id: q.id, choice_id: proposal.choices[0].id },
+    { 'idempotency-key': 'pick' },
+  )
+  assert.equal(r.statusCode, 201)
+  assert.equal((await a.analyze('self_goal')).result.assessment.state, 'partial')
+  const board = (await a.send('GET', a.path)).json().profile
+  assert.equal(board.events.at(-1).answer.prompt, proposal.prompt)
+  const b = await f.makeUser()
+  await b.modify('POST', b.assets, await sample(), { 'content-type': 'image/webp' })
+  const local = await b.analyze()
+  assert.equal(local.result.next.kind, 'ask')
+  assert.equal(local.result.next.clarification, undefined)
+})

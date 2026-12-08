@@ -20,3 +20,10 @@ export function searchReferences(query: string) {
     (r) => !terms.length || terms.some((t) => [r.title, ...r.tags].some((v) => v.includes(t))),
   )
 }
+
+// These scenes share a ribbon motif. Only use the comparison for a question
+// about light and shadow. A photo without a reading supplies no such evidence.
+export function lightComparison(subject: string) {
+  if (!/빛|조명|명암|그림자|대비/.test(subject)) return []
+  return references.filter((r) => r.tags.includes('빛'))
+}

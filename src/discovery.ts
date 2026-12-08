@@ -1,3 +1,4 @@
+import { conflictQuestion, sceneQuestion, type Clarification } from './clarification.ts'
 // Adapters describe what happened. Only a deliberate statement carries a claim.
 export type Claim = {
   text: string
@@ -22,6 +23,17 @@ export type Evidence = {
   skip?: boolean
   deferred_for?: Objective
   inconclusive_for?: Objective
+  reading_after?: string
+  reading_at?: string
+  answer?: {
+    prompt: string
+    basis: string[]
+    mode?: Clarification['kind']
+    choice?: string
+    selected_id?: string
+  }
+  replaces?: string[]
+  link_to?: string
   reading?: Reading
   source_event_id?: string
   vision_consent?: boolean
@@ -89,7 +101,9 @@ export function statedIntents(claim: Claim) {
 }
 
 export function discover(events: Evidence[], objective: Objective = 'discover') {
-  const replaced = new Set(events.map((e) => e.supersedes).filter(Boolean))
+  const replaced = new Set(
+    events.flatMap((e) => [...(e.replaces || []), ...(e.supersedes ? [e.supersedes] : [])]),
+  )
   const active = events.filter((e) => !e.retired && !replaced.has(e.id))
   const rejected = new Set(active.map((e) => e.rejects).filter(Boolean))
   const claims = active.filter((e) => e.claim && !unresolved(e.claim.text))
@@ -97,6 +111,7 @@ export function discover(events: Evidence[], objective: Objective = 'discover') 
     (e) => objective === 'discover' || statedIntents(e.claim!).includes(objective),
   )
   const conflicts = new Set<string>()
+  const alternatives = new Map<string, Evidence[]>()
   const groups = new Map<string, Evidence[]>()
   for (const e of relevant) {
     const c = e.claim!
@@ -116,13 +131,17 @@ export function discover(events: Evidence[], objective: Objective = 'discover') 
       ) {
         conflicts.add(p.id)
         conflicts.add(e.id)
+        alternatives.set(p.id, [...(alternatives.get(p.id) || []), e])
+        alternatives.set(e.id, [...(alternatives.get(e.id) || []), p])
       }
     }
     prior.push(e)
     groups.set(key, prior)
   }
   const confirmed = claims.filter((e) => !conflicts.has(e.id))
-  const material = active.filter((e) => !e.rejects && !e.skip && !e.claim)
+  const material = active.filter(
+    (e) => !e.rejects && !e.link_to && !e.skip && !e.claim && e.inconclusive_for !== objective,
+  )
   const undecided = active.filter((e) => e.claim && unresolved(e.claim.text))
   const identified = material.filter((e) => e.asset_id || e.reference_id || e.text.trim())
   const support = relevant.filter((e) => !conflicts.has(e.id)).map((e) => e.id)
@@ -163,26 +182,61 @@ export function discover(events: Evidence[], objective: Objective = 'discover') 
   const lastDeliberate = active.findLast(
     (e) =>
       e.claim ||
+      e.link_to ||
       e.inconclusive_for === objective ||
       (e.skip && (!e.deferred_for || e.deferred_for === objective)),
   )
-  if (
-    kind !== 'present' &&
-    (lastDeliberate?.skip || (lastDeliberate?.claim && unresolved(lastDeliberate.claim.text)))
-  ) {
-    kind = 'wait'
-    prompt = ''
-    why = '여기까지 남기기로 했어요. 새로운 뜻을 적으면 다시 살펴볼 수 있어요.'
+  const connections = new Map<string, { claim_id: string; scene_id: string }>()
+  const sceneIds = new Set(active.filter((e) => e.asset_id || e.reference_id).map((e) => e.id))
+  function connect(claim_id: string, scene_id: string) {
+    if (sceneIds.has(scene_id)) connections.set(claim_id + '|' + scene_id, { claim_id, scene_id })
   }
-  const linked = new Set(claims.flatMap((e) => e.parents || []))
+  for (const e of confirmed) {
+    if (e.answer?.mode === 'impressions' && e.answer.selected_id)
+      connect(e.id, e.answer.selected_id)
+    else if (e.answer?.mode === 'light' && e.answer.choice) connect(e.id, e.id)
+    else for (const id of e.parents || []) connect(e.id, id)
+  }
+  for (const e of active)
+    if (e.link_to && confirmed.some((c) => c.id === e.link_to))
+      for (const id of e.parents || []) connect(e.link_to, id)
+  const linked = new Set([...connections.values()].map((c) => c.scene_id))
   const hasUnexplained = identified.some((e) => !linked.has(e.id))
   const unknowns = missing ? [missing] : []
   if (state === 'sufficient' && hasUnexplained)
     unknowns.push('별도로 남긴 장면 중 어느 부분이 이 표현과 이어지는지')
-  if (kind === 'ask' && lastDeliberate?.inconclusive_for === objective) {
-    kind = 'wait'
-    prompt = ''
-    why = '남긴 답으로는 뜻이 갈리는 지점을 가리기 어려워요. 지금까지의 단서로 보관할 수 있어요.'
+  let clarification: Clarification | undefined
+  if (kind === 'ask' && conflicts.size) {
+    const focus = relevant.find((e) => conflicts.has(e.id))!
+    clarification = conflictQuestion(focus, alternatives.get(focus.id)!)
+  } else if (kind === 'ask' || kind === 'present') {
+    const scene = identified.findLast((e) => (e.asset_id || e.reference_id) && !linked.has(e.id))
+    if (scene && objective !== 'self_goal' && objective !== 'admire') {
+      clarification = sceneQuestion(
+        scene,
+        relevant.filter((e) => !conflicts.has(e.id)),
+        identified.filter((e) => e.reading && !rejected.has(e.id)),
+      )
+    }
+  }
+  const previousQuestion = lastDeliberate?.answer
+  const basis = clarification?.basis || (support.length ? support : identified.map((e) => e.id))
+  const sameQuestion =
+    !previousQuestion ||
+    (previousQuestion.mode === clarification?.kind &&
+      basis.length === previousQuestion.basis.length &&
+      basis.every((id) => previousQuestion.basis.includes(id)))
+  const skipped =
+    lastDeliberate?.skip || (lastDeliberate?.claim && unresolved(lastDeliberate.claim.text))
+  if (sameQuestion && (skipped || lastDeliberate?.inconclusive_for === objective)) {
+    clarification = undefined
+    if (kind !== 'present') {
+      kind = 'wait'
+      prompt = ''
+      why = skipped
+        ? '여기까지 남기기로 했어요. 새로운 뜻을 적으면 다시 살펴볼 수 있어요.'
+        : '남긴 답으로는 뜻이 갈리는 지점을 가리기 어려워요. 지금까지의 단서로 보관할 수 있어요.'
+    }
   }
   const assessment = {
     state,
@@ -197,7 +251,8 @@ export function discover(events: Evidence[], objective: Objective = 'discover') 
   }
   return {
     assessment,
-    next: { kind, why, prompt },
+    next: { kind, why, prompt, clarification },
+    connections: [...connections.values()],
     undecided: undecided.map((e) => e.id),
     confirmed: confirmed.map((e) => e.id),
     readings: active.flatMap((e) => (e.reading && !rejected.has(e.id) ? [e.reading] : [])),

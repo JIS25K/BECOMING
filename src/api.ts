@@ -11,6 +11,8 @@ import {
   type Evidence,
   type Claim,
 } from './discovery.ts'
+import { compareBoard } from './changes.ts'
+import type { Clarification, Choice } from './clarification.ts'
 import { openStore, type Profile } from './store.ts'
 import { maxPhotoBytes, preparePhoto, readPhoto } from './semantic.ts'
 import { searchReferences, references } from './library.ts'
@@ -99,9 +101,11 @@ export function createApp(opts: Options) {
       p.version,
     ) ?? null
   function summary(p: Profile) {
+    const board = s.board(p)
+    if (board) delete board.comparison
     return {
       profile: p,
-      board: s.board(p),
+      board,
       result: discover(p.events),
       job: latestJob(p),
       vision_available: visionAvailable,
@@ -222,22 +226,58 @@ export function createApp(opts: Options) {
     const b = req.body ?? {}
     if (b.session_id && b.session_id !== p.session_id) fail(404, '세션을 찾을 수 없어요.')
     let purpose = getObjective(b.objective)
+    let question: Evidence['answer']
+    let choice: Choice | undefined
+    if (b.choice_id !== undefined && !answer) fail(400, '현재 제안에서 선택해 주세요.')
     if (answer) {
+      if (typeof b.question_id !== 'string') fail(400, '질문을 확인해 주세요.')
       const job = s.one(
         "SELECT doc FROM jobs WHERE profile=? AND id=? AND revision=? AND status='done'",
         p.id,
         b.question_id,
         p.version,
       )
-      if (!job || JSON.parse(job.doc).result?.next.kind !== 'ask')
+      const issued = job && JSON.parse(job.doc)
+      const next = issued?.result?.next
+      const clarification: Clarification | undefined = next?.clarification
+      if (!next || (next.kind !== 'ask' && !clarification))
         fail(409, '현재 질문을 다시 열어 주세요.')
-      purpose = JSON.parse(job.doc).objective
+      purpose = issued.objective
+      question = {
+        prompt: clarification?.prompt || next.prompt,
+        basis: clarification?.basis || issued.result.assessment.supports,
+        mode: clarification?.kind,
+      }
+      if (b.choice_id !== undefined) {
+        choice = clarification?.choices.find((c) => c.id === b.choice_id)
+        if (
+          !choice ||
+          b.claim ||
+          b.skip ||
+          b.supersedes ||
+          b.rejects ||
+          b.reference_id ||
+          b.parents?.length ||
+          b.text
+        )
+          fail(400, '이 질문에서 제안한 선택인지 확인해 주세요.')
+        question.choice = choice.label
+        question.selected_id = choice.id
+      }
     }
     const source = answer ? 'board' : string(b.source, '출처')
     const key = string(b.source_event_id ?? req.headers['idempotency-key'], '원천 사건 키')
     const duplicate = p.events.find((e) => e.source === source && e.source_event_id === key)
     if (duplicate) return { status: 200, body: { event_id: duplicate.id, version: p.version } }
-    const parents = b.parents ?? []
+    const parents = choice
+      ? [
+          ...new Set([
+            ...(question?.basis || []),
+            ...(choice.replaces || []),
+            ...(choice.link_to ? [choice.link_to] : []),
+          ]),
+        ]
+      : (b.parents ?? [])
     if (!Array.isArray(parents) || parents.some((id) => !p.events.some((e) => e.id === id)))
       fail(400, '근거 연결을 확인해 주세요.')
     if (b.supersedes && !p.events.some((e) => e.id === b.supersedes && e.claim))
@@ -249,12 +289,15 @@ export function createApp(opts: Options) {
       fail(400, '제외할 해석을 찾을 수 없어요.')
     if (b.reference_id && !references.some((r) => r.id === b.reference_id))
       fail(400, '예시 장면을 찾을 수 없어요.')
-    let claim = b.claim ? parseClaim(b.claim) : undefined
-    if (!claim && b.kind === 'statement' && !b.skip) {
+    let claim = choice?.claim || (b.claim ? parseClaim(b.claim) : undefined)
+    if (!choice && !claim && (b.kind === 'statement' || answer) && !b.skip) {
       const text = string(b.text, '본인 진술')
       claim = interpretStatement(text, String(b.context ?? ''))
     }
-    if ((b.supersedes && !claim) || (answer && !b.skip && !claim && !String(b.text ?? '').trim()))
+    if (
+      (b.supersedes && !claim) ||
+      (answer && !b.skip && !choice && !claim && !String(b.text ?? '').trim())
+    )
       fail(400, '응답할 표현을 적어 주세요.')
     if (b.skip && claim) fail(400, '응답 형식을 확인해 주세요.')
     const e: Evidence = {
@@ -268,9 +311,12 @@ export function createApp(opts: Options) {
       claim,
       rejects: b.rejects,
       supersedes: b.supersedes,
-      reference_id: b.reference_id,
+      reference_id: choice?.reference_id || b.reference_id,
+      answer: question,
+      replaces: choice?.replaces,
+      link_to: choice?.link_to,
       skip: b.skip === true,
-      inconclusive_for: answer && !claim && !b.skip ? purpose : undefined,
+      inconclusive_for: answer && !choice && !claim && !b.skip ? purpose : undefined,
       deferred_for: b.skip ? purpose : undefined,
     }
     if (e.supersedes) {
@@ -324,14 +370,19 @@ export function createApp(opts: Options) {
       s.transaction(() => {
         const fresh = current()
         if (!fresh) return
-        for (const e of fresh.events) if (readings.has(e.id)) e.reading = readings.get(e.id)
+        for (const e of fresh.events)
+          if (readings.has(e.id)) {
+            e.reading = readings.get(e.id)
+            e.reading_at = now()
+            e.reading_after = fresh.events.at(-1)?.id
+          }
         s.run('UPDATE profiles SET doc=? WHERE id=?', JSON.stringify(fresh), fresh.id)
         const result = discover(fresh.events, objective)
         const doc = {
           objective,
           result,
           warnings,
-          question_id: result.next.kind === 'ask' ? jobId : null,
+          question_id: result.next.kind === 'ask' || result.next.clarification ? jobId : null,
         }
         s.run("UPDATE jobs SET status='done',doc=? WHERE id=?", JSON.stringify(doc), jobId)
       })
@@ -378,6 +429,23 @@ export function createApp(opts: Options) {
     )
     if (!row) fail(404, '작업을 찾을 수 없어요.')
     return { id: row.id, status: row.status, ...JSON.parse(row.doc) }
+  })
+  app.get('/v1/profiles/:id/versions', async (req) => {
+    const p = profile(req)
+    return s.db.prepare('SELECT number FROM boards WHERE profile=? ORDER BY number DESC').all(p.id)
+  })
+  app.get('/v1/profiles/:id/changes/:target', async (req: any) => {
+    const p = profile(req)
+    const target = req.params.target
+    if (target === 'draft') return compareBoard(s.board(p), p.events, 'discover')
+    if (!/^[1-9]\d*$/.test(target) || !Number.isSafeInteger(Number(target)))
+      fail(404, '저장 버전을 찾을 수 없어요.')
+    const board = s.board(p, Number(target))
+    if (!board) fail(404, '저장 버전을 찾을 수 없어요.')
+    return (
+      board.comparison ??
+      compareBoard(s.board(p, board.number - 1), board.events, board.objective, board.result, true)
+    )
   })
   app.post('/v1/profiles/:id/versions', async (req: any, reply) =>
     mutate(req, reply, (p) => {

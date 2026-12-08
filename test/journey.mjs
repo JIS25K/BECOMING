@@ -69,9 +69,14 @@ try {
   await button(again, '표현 반영').click()
   await button(again, '내 보드 저장').click()
   await again.reload()
-  await again.getByText('부드러운 빛과 단정한 옷깃을 간직하고 싶어요', { exact: true }).waitFor()
+  const currentClaims = again
+    .locator('section.sheet')
+    .filter({ has: again.getByRole('heading', { name: '내가 남긴 표현', exact: true }) })
+  await currentClaims
+    .getByText('부드러운 빛과 단정한 옷깃을 간직하고 싶어요', { exact: true })
+    .waitFor()
   assert.equal(
-    await again.getByText('옷보다 빛이 만드는 고요함이 좋아요', { exact: true }).count(),
+    await currentClaims.getByText('옷보다 빛이 만드는 고요함이 좋아요', { exact: true }).count(),
     0,
   )
   await button(again, '보드 삭제').click()
@@ -89,6 +94,38 @@ try {
   await again.getByRole('heading', { name: '지금 확인한 방향' }).waitFor()
   await button(again, '내 보드 저장').click()
   await again.getByRole('heading', { name: '나의 추구미 보드.' }).waitFor()
+  await button(again, '자료 추가').click()
+  await again
+    .getByLabel('레퍼런스 사진', { exact: true })
+    .setInputFiles('public/references/shadow.webp')
+  await button(again, '사진으로 이어가기').click()
+  const history = again.getByRole('region', { name: '해석 변화' })
+  await history.getByText('버전 1 → 저장 전').waitFor()
+  await button(again, '햇빛이 비치는 창가를 좋아해요').click()
+  await history.getByText('장면과 연결한 뜻', { exact: true }).first().waitFor()
+  await button(again, '내 보드 저장').click()
+  await button(again, '자료 추가').click()
+  await button(again, '글로 시작하기').click()
+  await again.getByLabel('내가 느낀 점').fill('햇빛이 비치는 창가는 싫어요')
+  await button(again, '표현 반영').click()
+  await button(again, '햇빛이 비치는 창가는 싫어요').click()
+  await button(again, '내 보드 저장').click()
+  await again.reload()
+  await history.getByText('버전 2 → 버전 3').waitFor()
+  await history.getByText('어떤 자료와 답이 판단을 바꿨나요?').click()
+  const entry = history.getByRole('listitem').filter({ hasText: '비교에서 선택한 뜻' })
+  await entry.getByText('뜻이 갈리는 표현', { exact: true }).waitFor()
+  await history.getByLabel('저장 버전').selectOption('2')
+  await history.getByText('버전 1 → 버전 2').waitFor()
+  await history.getByText('장면과 연결한 뜻', { exact: true }).first().waitFor()
+  if (process.env.BECOMING_SCREENSHOTS)
+    await again.screenshot({
+      path: join(process.env.BECOMING_SCREENSHOTS, 'becoming-history.png'),
+      fullPage: true,
+    })
+  console.log(
+    'PASS · photo comparison, conflicting statements, explicit selection and saved version history',
+  )
   assert.deepEqual(errors, [])
   if (liveVision) console.log('PASS · real vision result shown for the generated ribbon reference')
   console.log(

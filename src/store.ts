@@ -2,11 +2,13 @@ import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, createCipheriv, createDecipheriv, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { compareBoard } from './changes.ts'
 import { discover, type Evidence, type Objective } from './discovery.ts'
 
 export type Profile = { id: string; session_id: string; version: number; events: Evidence[] }
 export type Board = {
   number: number
+  comparison?: ReturnType<typeof compareBoard>
   saved_at: string
   events: Evidence[]
   result: ReturnType<typeof discover>
@@ -64,16 +66,18 @@ export function openStore(folder: string) {
       p.id,
     )
   }
-  function board(p: Profile): Board | null {
-    const row = one(
-      'SELECT snapshot FROM boards WHERE profile=? ORDER BY number DESC LIMIT 1',
-      p.id,
-    )
+  function board(p: Profile, number?: number): Board | null {
+    const row =
+      number !== undefined
+        ? one('SELECT snapshot FROM boards WHERE profile=? AND number=?', p.id, number)
+        : one('SELECT snapshot FROM boards WHERE profile=? ORDER BY number DESC LIMIT 1', p.id)
     return row ? JSON.parse(row.snapshot) : null
   }
   function saveBoard(p: Profile, objective: Objective) {
+    const previous = board(p)
     const saved: Board = {
-      number: (board(p)?.number ?? 0) + 1,
+      number: (previous?.number ?? 0) + 1,
+      comparison: compareBoard(previous, p.events, objective),
       saved_at: new Date().toISOString(),
       events: p.events,
       result: discover(p.events, objective),
@@ -88,14 +92,39 @@ export function openStore(folder: string) {
     // Events are appended after their parents. Independent statements survive withdrawal.
     for (const e of p.events) if (e.parents?.some((x) => ids.has(x))) ids.add(e.id)
     const dropped = p.events.filter((e) => ids.has(e.id))
-    p.events = p.events.filter((e) => !ids.has(e.id))
+    function remaining(events: Evidence[]) {
+      return events
+        .filter((e) => !ids.has(e.id))
+        .map((e) => {
+          if (e.answer?.basis.some((id) => ids.has(id))) delete e.answer
+          if (e.supersedes && ids.has(e.supersedes)) delete e.supersedes
+          if (e.reading_after && ids.has(e.reading_after)) delete e.reading_after
+          return e
+        })
+    }
+    p.events = remaining(p.events)
     for (const e of dropped)
       if (e.asset_id) run('DELETE FROM assets WHERE profile=? AND id=?', p.id, e.asset_id)
-    const rows = db.prepare('SELECT number,snapshot FROM boards WHERE profile=?').all(p.id)
+    const rows = db
+      .prepare('SELECT number,snapshot FROM boards WHERE profile=? ORDER BY number')
+      .all(p.id)
+    let previous: Board | null = null
+    let previousAffected = false
     for (const row of rows) {
       const saved: Board = JSON.parse(String(row.snapshot))
-      saved.events = saved.events.filter((e) => !ids.has(e.id))
-      saved.result = discover(saved.events, saved.objective)
+      const affected = saved.events.some(
+        (e) => ids.has(e.id) || e.answer?.basis.some((id) => ids.has(id)),
+      )
+      if (affected) {
+        saved.events = remaining(saved.events)
+        saved.result = discover(saved.events, saved.objective)
+      }
+      if ((affected || previousAffected) && saved.comparison)
+        saved.comparison = compareBoard(previous, saved.events, saved.objective, saved.result)
+      const dirty = affected || previousAffected
+      previous = saved
+      previousAffected = affected
+      if (!dirty) continue
       run(
         'UPDATE boards SET snapshot=? WHERE profile=? AND number=?',
         JSON.stringify(saved),

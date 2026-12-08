@@ -80,3 +80,48 @@ test('unstructured language distinguishes a neutral report from a criterion and 
   assert.deepEqual(discover([like, avoid]).assessment.conflicts, ['p', 'n'])
   assert.equal(discover([input('q', '이 분위기를 좋아할까?')]).assessment.state, 'partial')
 })
+
+test('different photo impressions yield a grounded visual question independent of photo count', () => {
+  const read = (id: string, impression: string) =>
+    event(id, { asset_id: id, reading: { ref: id, detail: '장면', impression, uncertainty: '' } })
+  const events = [
+    read('a', '차분한 느낌'),
+    read('b', '긴장감'),
+    read('c', '긴장감'),
+    read('d', '빠른 움직임'),
+  ]
+  const q = discover(events).next.clarification!
+  assert.equal(q.kind, 'impressions')
+  assert.deepEqual(
+    q.choices.map((c) => c.label),
+    ['차분한 느낌', '긴장감', '빠른 움직임'],
+  )
+  assert.ok(
+    q.choices.every((c) =>
+      events.some((e) => e.id === c.preview_id && e.reading!.impression === c.label),
+    ),
+  )
+  assert.equal(discover([...events, event('skip', { skip: true })]).next.kind, 'wait')
+})
+
+test('compare first-sprint saved judgments and only show exchanges recorded at the time', async () => {
+  const { compareBoard } = await import('../src/changes.ts')
+  const earlier = [event('claim', { claim: claim() })],
+    result = discover(earlier)
+  const saved = {
+    events: earlier,
+    result,
+    number: 1,
+    saved_at: '2026-12-08',
+    objective: 'discover' as const,
+  }
+  const later = [...earlier, event('photo', { asset_id: 'pic' })]
+  const historic = JSON.parse(JSON.stringify(discover(later)))
+  delete historic.connections
+  delete historic.next.clarification
+  const report = compareBoard(saved, later, 'discover', historic, true)
+  assert.equal(report.legacy, true)
+  assert.deepEqual(report.entries, [])
+  assert.ok(report.changes.some((row) => row.label === '미정으로 남은 점'))
+  assert.ok(!report.changes.some((row) => row.label === '확인할 질문'))
+})

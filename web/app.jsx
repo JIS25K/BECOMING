@@ -1,3 +1,4 @@
+import { ChangeHistory } from './history.jsx'
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { PendingPhotos, photoEntry, photoBlob } from './photos.jsx'
@@ -195,18 +196,31 @@ function App() {
     profile.version = res.version
     await analyze(profile)
   }
-  function write(e = null, parent = null) {
+  async function choose(option) {
+    const profile = { ...(await ensure()) }
+    const r = await change(profile, '/profiles/' + profile.id + '/answers', {
+      question_id: job.question_id,
+      choice_id: option.id,
+    })
+    profile.version = r.version
+    await analyze(profile)
+  }
+  function write(e = null, parent = null, answering = false) {
     setDraft(
       e
         ? { ...e.claim, parents: e.parents || [], supersedes: e.id }
-        : { ...emptyDraft(), parents: parent ? [parent] : [] },
+        : {
+            ...emptyDraft(),
+            parents: parent ? [parent] : [],
+            questionId: answering ? job?.question_id : undefined,
+          },
     )
     setWriting(true)
     setTimeout(() => editor.current?.focus(), 20)
   }
   async function submit() {
     const profile = { ...(await ensure()) },
-      answer = tab === 'review' && job?.question_id && !draft.supersedes
+      answer = draft.questionId && draft.questionId === job?.question_id && !draft.supersedes
     const r = await change(
       profile,
       '/profiles/' + profile.id + (answer ? '/answers' : '/evidence'),
@@ -265,7 +279,7 @@ function App() {
       setItems([])
       setWriting(false)
       setTab('collect')
-    }
+    } else if (tab === 'review') await analyze(d.profile)
     setNotice('삭제했어요.')
   }
   async function rejectReading(id) {
@@ -275,10 +289,11 @@ function App() {
       rejects: id,
       parents: [id],
     })
-    setJob(null)
-    await refresh()
+    const d = await refresh()
+    await analyze(d.profile)
     setNotice('이 해석을 보드에서 제외했어요.')
   }
+  const clarification = result?.next.clarification
   const form = writing && (
     <form
       className="form-panel"
@@ -454,7 +469,11 @@ function App() {
                 </small>
                 <p>{e.claim.text}</p>
                 {e.claim.context && <small>{e.claim.context}</small>}
-                {e.parents?.map((id) => {
+                {(
+                  out.connections?.filter((c) => c.claim_id === e.id).map((c) => c.scene_id) ||
+                  e.parents ||
+                  []
+                ).map((id) => {
                   const index = media.findIndex((m) => m.id === id)
                   return index < 0 ? null : (
                     <small key={id}>
@@ -659,6 +678,15 @@ function App() {
                 </button>
               </p>
             )}
+            <ChangeHistory
+              key={'draft-' + p.id}
+              api={api}
+              profile={p}
+              board={board}
+              draft
+              refs={refs}
+              revision={p.version + '-' + (job?.id || '')}
+            />
             {evidenceList(p.events, result, true)}
             <section className="sheet">
               <h2>
@@ -672,7 +700,8 @@ function App() {
                 }
               </h2>
               <p>
-                {result.next.prompt ||
+                {clarification?.prompt ||
+                  result.next.prompt ||
                   (result.next.kind === 'present'
                     ? '직접 밝힌 기준을 보드에 담을 수 있어요.'
                     : result.assessment.unknowns.join(' · '))}
@@ -683,12 +712,57 @@ function App() {
                     미정 · {u}
                   </p>
                 ))}
+              {clarification && !writing && (
+                <div className="clarification">
+                  <p>{clarification.reason}</p>
+                  {clarification.kind !== 'impressions' &&
+                    clarification.basis.map((id) => {
+                      const e = p.events.find((e) => e.id === id)
+                      return e && (e.asset_id || e.reference_id) ? (
+                        <img
+                          className="basis-photo"
+                          key={id}
+                          src={refSrc(e)}
+                          alt="이번 질문의 근거 장면"
+                        />
+                      ) : null
+                    })}
+                  <div className="choice-grid">
+                    {clarification.choices.map((option) => {
+                      const ref = refs.find((r) => r.id === option.reference_id)
+                      const own = p.events.find((e) => e.id === option.preview_id)
+                      const image = ref?.image || (own && refSrc(own))
+                      return (
+                        <button
+                          key={option.id}
+                          disabled={!!busy || !job?.question_id}
+                          onClick={action(() => choose(option), '선택을 반영하는 중')}
+                        >
+                          {image && <img src={image} alt="" />}
+                          <span>{option.label}</span>
+                          {ref && <small>{ref.credit}</small>}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
               {!writing && (
                 <div className="actions">
-                  <button className="outline" disabled={!!busy} onClick={() => write()}>
+                  <button
+                    className="outline"
+                    disabled={!!busy}
+                    onClick={() =>
+                      write(
+                        null,
+                        clarification?.kind === 'connection' ? clarification.basis[0] : null,
+                        true,
+                      )
+                    }
+                  >
                     내 뜻 적기
                   </button>
-                  {result.next.kind === 'ask' && (
+                  {(result.next.kind === 'ask' || clarification) && (
                     <button
                       className="plain"
                       disabled={!!busy}
@@ -743,6 +817,15 @@ function App() {
                     {board.number}
                   </span>
                 </div>
+                <ChangeHistory
+                  key={p.id + '-' + board.number}
+                  api={api}
+                  profile={p}
+                  board={board}
+                  draft={false}
+                  refs={refs}
+                  revision={p.version}
+                />
                 {evidenceList(board.events, board.result, false)}
                 {board.result.assessment.unknowns.length > 0 && (
                   <section className="sheet">
